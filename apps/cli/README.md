@@ -2,7 +2,7 @@
 
 End-to-end encrypted file transfer from the terminal, fully compatible with [sealdrop.io](https://sealdrop.io). Files and metadata are encrypted locally; the encryption key stays in the URL fragment and is never sent to the server.
 
-Requires Node.js 22 or newer.
+Requires Node.js 22 or newer. The published npm package has no runtime dependencies (everything is bundled into `dist/`).
 
 Source code is available at [github.com/sealdrop/sealdrop-cli](https://github.com/sealdrop/sealdrop-cli) under the MIT license.
 

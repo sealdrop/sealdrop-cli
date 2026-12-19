@@ -10,33 +10,44 @@
   "bugs": {
     "url": "https://github.com/sealdrop/sealdrop-cli/issues"
   },
-  "keywords": ["encrypted", "file-transfer", "e2ee", "cli", "privacy"],
+  "keywords": [
+    "encrypted",
+    "file-transfer",
+    "e2ee",
+    "cli",
+    "privacy"
+  ],
   "license": "MIT",
   "type": "module",
-  "bin": { "sealdrop": "dist/index.js" },
-  "files": ["dist", "README.md", "LICENSE"],
-  "engines": { "node": ">=22" },
+  "bin": {
+    "sealdrop": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --external:qrcode --external:prompts --outfile=dist/index.js --banner:js='#!/usr/bin/env node'",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --banner:js='#!/usr/bin/env node'",
     "build:sea": "node scripts/build-sea.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
-  },
-  "dependencies": {
-    "prompts": "^2.4.2",
-    "qrcode": "^1.5.3"
   },
   "devDependencies": {
     "@noble/post-quantum": "0.8.0",
     "@sealdrop/crypto": "workspace:*",
     "@sealdrop/shared": "workspace:*",
     "@types/node": "^25.9.3",
-    "@types/prompts": "^2.4.9",
-    "@types/qrcode": "^1.5.5",
     "esbuild": "^0.28.0",
     "postject": "^1.0.0-alpha.6",
     "typescript": "^6.0.0",
+    "uqr": "0.1.3",
     "vitest": "^4.0.0"
   },
-  "publishConfig": { "access": "public" }
+  "publishConfig": {
+    "access": "public"
+  }
 }
