@@ -8,7 +8,8 @@ import {
 } from "@sealdrop/crypto";
 import { MAX_FILE_SIZE_BYTES, SEND_EXPIRY_PRESETS, TRANSPORT_CHUNKS_PER_PART, type SendExpiryPreset } from "@sealdrop/shared";
 import { ApiClient, retry } from "./api.js";
-import { getUploadGrant } from "./auth.js";
+import { DEFAULT_AUTH_TIMEOUT_SECONDS, getUploadGrant } from "./auth.js";
+import { UsageError } from "./errors.js";
 import { ProgressBar, progress, readSecret } from "./io.js";
 import { terminalQr } from "./qr.js";
 import { stringOption, type ParsedArgs } from "./args.js";
@@ -28,23 +29,39 @@ async function readRange(handle: Awaited<ReturnType<typeof open>>, start: number
   return offset === length ? out : (out.slice(0, offset) as Uint8Array<ArrayBuffer>);
 }
 
+export function parseAuthTimeout(value: string | undefined): number {
+  if (value === undefined) return DEFAULT_AUTH_TIMEOUT_SECONDS;
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600) {
+    throw new UsageError("--auth-timeout must be an integer between 1 and 3600 seconds");
+  }
+  return seconds;
+}
+
 export async function sendCommand(filePath: string, args: ParsedArgs): Promise<void> {
   const json = args.options["json"] === true;
   const expiry = (stringOption(args.options, "expires") ?? "open-once") as SendExpiryPreset;
-  if (!(SEND_EXPIRY_PRESETS as readonly string[]).includes(expiry)) throw new Error(`invalid expiry: ${expiry}`);
+  if (!(SEND_EXPIRY_PRESETS as readonly string[]).includes(expiry)) throw new UsageError(`invalid expiry: ${expiry}`);
   const padding = stringOption(args.options, "padding") ?? "standard";
-  if (!(["standard", "enhanced", "maximum"] as const).includes(padding as "standard")) throw new Error(`invalid padding: ${padding}`);
-  if (args.options["passphrase"] && args.options["access-code"]) throw new Error("--passphrase and --access-code are mutually exclusive");
+  if (!(["standard", "enhanced", "maximum"] as const).includes(padding as "standard")) throw new UsageError(`invalid padding: ${padding}`);
+  if (args.options["passphrase"] && args.options["access-code"]) throw new UsageError("--passphrase and --access-code are mutually exclusive");
   const passphrase = args.options["passphrase"]
     ? await readSecret("Passphrase", stringOption(args.options, "passphrase-file"))
     : undefined;
-  if (passphrase !== undefined && passphrase.length < 8) throw new Error("passphrase must be at least 8 characters");
+  if (passphrase !== undefined && passphrase.length < 8) throw new UsageError("passphrase must be at least 8 characters");
+  const authTimeoutSeconds = parseAuthTimeout(stringOption(args.options, "auth-timeout"));
+  const authUrlFile = stringOption(args.options, "auth-url-file");
   const info = await stat(filePath);
   if (!info.isFile() || info.size <= 0) throw new Error("input must be a non-empty regular file");
   if (info.size > MAX_FILE_SIZE_BYTES) throw new Error("file exceeds the 200 GiB limit");
   const server = stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"] ?? "https://sealdrop.io";
   const api = new ApiClient(server);
-  const grant = await getUploadGrant(api, info.size, expiry, json);
+  const grant = await getUploadGrant(api, info.size, expiry, {
+    json,
+    noBrowser: args.options["no-browser"] === true,
+    authTimeoutSeconds,
+    ...(authUrlFile ? { authUrlFile } : {}),
+  });
   const key = await generateFileKey();
   const fileIv = generateIV();
   const metadataIv = generateIV();

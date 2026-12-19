@@ -1,9 +1,36 @@
 import { spawn } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { stderr } from "node:process";
 import { ApiClient } from "./api.js";
+import { AuthorizationError } from "./errors.js";
 import { progress } from "./io.js";
 
+export const DEFAULT_AUTH_TIMEOUT_SECONDS = 300;
+const DEFAULT_POLL_INTERVAL_MS = 1500;
+
+export interface AuthOptions {
+  json: boolean;
+  noBrowser: boolean;
+  authTimeoutSeconds: number;
+  authUrlFile?: string;
+  /** Test hook; defaults to 1.5 seconds. */
+  pollIntervalMs?: number;
+}
+
 function base64url(value: Buffer): string { return value.toString("base64url"); }
+
+export function shouldOpenBrowser(
+  noBrowser: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (noBrowser) return false;
+  if (/^(1|true|yes)$/i.test(env["CI"] ?? "")) return false;
+  if (env["SSH_CONNECTION"] || env["SSH_TTY"]) return false;
+  if (platform === "linux" && !env["DISPLAY"] && !env["WAYLAND_DISPLAY"]) return false;
+  return true;
+}
 
 function openBrowser(url: string): boolean {
   const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "rundll32.exe" : "xdg-open";
@@ -16,9 +43,15 @@ function openBrowser(url: string): boolean {
   } catch { return false; }
 }
 
-export async function getUploadGrant(api: ApiClient, sizeBytes: number, expiryPreset: string, json: boolean): Promise<{ id: string; secret: string } | undefined> {
+export async function getUploadGrant(
+  api: ApiClient,
+  sizeBytes: number,
+  expiryPreset: string,
+  options: AuthOptions,
+): Promise<{ id: string; secret: string } | undefined> {
   const config = await api.config();
   if (!config.upload_authorization_required) return undefined;
+
   const deviceSecret = base64url(randomBytes(32));
   const requestNonce = base64url(randomBytes(32));
   const secretProof = createHash("sha256").update(deviceSecret).digest("base64url");
@@ -27,16 +60,32 @@ export async function getUploadGrant(api: ApiClient, sizeBytes: number, expiryPr
   url.searchParams.set("secret_proof", secretProof);
   url.searchParams.set("size_bytes", String(sizeBytes));
   url.searchParams.set("expiry_preset", expiryPreset);
-  const opened = openBrowser(url.href);
-  progress(opened
-    ? `Approve this upload in the browser…\nIf it did not open, visit: ${url.href}`
-    : `Open this URL to authorize the upload:\n${url.href}`, false);
 
-  const deadline = Date.now() + 5 * 60 * 1000;
+  const deadline = Date.now() + options.authTimeoutSeconds * 1000;
+  const opened = shouldOpenBrowser(options.noBrowser) ? openBrowser(url.href) : false;
+
+  if (options.authUrlFile) {
+    await writeFile(options.authUrlFile, `${url.href}\n`, { mode: 0o600 });
+  }
+
+  if (options.json) {
+    stderr.write(`${JSON.stringify({
+      event: "authorization_required",
+      url: url.href,
+      expiresAt: new Date(deadline).toISOString(),
+      browserOpened: opened,
+    })}\n`);
+  } else {
+    progress(opened
+      ? `Approve this upload in the browser…\nIf it did not open, visit: ${url.href}`
+      : `Open this URL to authorize the upload:\n${url.href}`, false);
+  }
+
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   while (Date.now() < deadline) {
     const status = await api.authorizeStatus(requestNonce, deviceSecret);
     if (status.status === "approved") return { id: status.grant_id, secret: deviceSecret };
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
   }
-  throw new Error("CLI upload authorization timed out");
+  throw new AuthorizationError(`CLI upload authorization timed out after ${options.authTimeoutSeconds}s`);
 }

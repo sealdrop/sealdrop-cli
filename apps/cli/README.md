@@ -35,7 +35,7 @@ Windows (PowerShell 7+):
 irm https://sealdrop.io/install-cli.ps1 | iex
 ```
 
-Both scripts download a release binary and a signed `cli-manifest.json`, verify the signature against a pinned public key (also published at [sealdrop.io/cli-manifest-public.pem](https://sealdrop.io/cli-manifest-public.pem)), then verify the binary's checksum — and only install if both checks pass. Neither uses `sudo`/admin elevation or edits shell config files. Don't want to pipe a script straight into your shell? Fetch and read it first:
+Both scripts download a release binary and a hybrid-signed `cli-manifest.json`, verify the ECDSA and ML-DSA-65 signatures against pinned public keys (also published at [sealdrop.io/cli-manifest-public.pem](https://sealdrop.io/cli-manifest-public.pem) and [sealdrop.io/cli-manifest-pq-public.pem](https://sealdrop.io/cli-manifest-pq-public.pem)), then verify the binary's checksum — and only install if the checks pass. ML-DSA-65 verification uses OpenSSL 3.5+; on older toolchains the installer verifies the classical signature and warns, and `SEALDROP_REQUIRE_PQ=1` makes it fail closed. Neither script uses `sudo`/admin elevation or edits shell config files. Don't want to pipe a script straight into your shell? Fetch and read it first:
 
 ```bash
 curl -fsSL https://sealdrop.io/install-cli.sh
@@ -65,7 +65,7 @@ printf '%s' "$SEALDROP_PASSPHRASE" |
   sealdrop send ./document.pdf --passphrase --passphrase-file -
 ```
 
-When sealdrop.io has bot protection enabled, the CLI opens a browser for a one-time Turnstile authorization. No persistent API credential is stored.
+When sealdrop.io has bot protection enabled, the CLI opens a browser for a one-time Turnstile authorization. No persistent API credential is stored. For headless/SSH use, pass `--no-browser` to skip the browser launch, optionally write the URL with `--auth-url-file path`, and make sure a human opens that URL on another device within 5 minutes. `--auth-timeout seconds` changes the wait timeout.
 
 ## Download
 
@@ -87,6 +87,18 @@ sealdrop delete 'DELETE_URL'
 
 Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
 
+## Upgrade
+
+Update the CLI in place:
+
+```bash
+sealdrop upgrade
+sealdrop upgrade --check
+sealdrop upgrade --force
+```
+
+Standalone binaries download the matching release asset after verifying the hybrid ECDSA + ML-DSA-65 manifest signature and SHA-256 checksum, then atomically replace themselves. Global npm installs run `npm install --global @sealdrop/cli@<latest>`. `npx` invocations and source checkouts are not self-upgraded; they print the appropriate command instead. `--check` only compares the current version with the latest GitHub release, and `--force` reinstalls even when already current.
+
 ## Custom servers and automation
 
 Use `--server` or `SEALDROP_SERVER` to target another compatible deployment. `--json` keeps stdout machine-readable; progress and authorization instructions use stderr.
@@ -94,5 +106,26 @@ Use `--server` or `SEALDROP_SERVER` to target another compatible deployment. `--
 ```bash
 SEALDROP_SERVER=https://drop.example.com sealdrop send ./archive.tar --json
 ```
+
+### Headless and CI behavior
+
+- `send <path>` with an explicit path, `download`, `delete`, and `handoff` never require a terminal. Progress bars no-op when stderr is not a TTY.
+- Secrets can be supplied with `--passphrase-file path|-` and `--access-code-file path|-`.
+- On production deployments with Turnstile enabled, **sending still requires a human to approve the printed URL in a browser**; self-hosted deployments without Turnstile can upload fully unattended. `--no-browser` skips the local browser attempt and auto-detects CI/SSH/headless environments.
+- With `--json`, a required authorization emits a single JSON event on stderr:
+  `{"event":"authorization_required","url":"...","expiresAt":"...","browserOpened":false}`
+- With `--json`, failures emit a JSON error object on stdout instead of human text:
+  `{"error":{"code":"integrity_error","message":"...","exitCode":5}}`
+
+Exit codes:
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success |
+| `1` | General runtime error |
+| `2` | Usage / invalid arguments |
+| `3` | Upload authorization timeout/cancel |
+| `4` | Network or API error |
+| `5` | Integrity verification failure |
 
 Run `sealdrop help` for the complete command reference.
