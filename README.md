@@ -11,7 +11,7 @@ npm install --global @sealdrop/cli
 sealdrop --help
 ```
 
-Node.js 22 or newer is required. No Node.js? Standalone binaries are attached
+Node.js 22 or newer is required. The published npm package has no runtime dependencies. No Node.js? Standalone binaries are attached
 to every [release](https://github.com/sealdrop/sealdrop-cli/releases), with a
 signed checksum manifest (`cli-manifest.json`, verified against the hybrid
 ECDSA + ML-DSA-65 public keys at
@@ -28,7 +28,7 @@ See [`apps/cli/README.md`](apps/cli/README.md) for commands, headless/CI behavio
 ## Repository layout
 
 - `apps/cli` — command parsing, streaming transfers, and terminal output
-- `packages/crypto` — Web Crypto utilities shared with the browser client
+- `packages/crypto` — Crypto utilities shared with the browser client
 - `packages/shared` — protocol types, validation schemas, and expiry presets
 
 The shared packages are included so this repository contains the complete

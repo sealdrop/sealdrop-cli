@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { stdin, stdout } from "node:process";
-import prompts from "prompts";
+import { emitKeypressEvents } from "node:readline";
 import { UsageError } from "./errors.js";
 
 const IGNORED_DIR_NAMES = new Set(["node_modules", ".git", "dist", "dist-sea", "build", "coverage"]);
@@ -67,8 +67,92 @@ export async function suggestEntries(input: string, labels: readonly string[], c
   return canGoUp ? [{ title: `${UP}/`, value: UP }, ...ranked] : ranked;
 }
 
-function eraseLastLine(): void {
-  if (stdout.isTTY) stdout.write("\x1b[1A\x1b[2K");
+function promptEntry(
+  labels: readonly string[],
+  canGoUp: boolean,
+  where: string,
+  limit: number,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let query = "";
+    let selectedIndex = 0;
+    let entries: Array<{ title: string; value: string }> = [];
+    let renderedLines = 0;
+    let done = false;
+
+    function computeEntries(): Array<{ title: string; value: string }> {
+      const ranked = rankFiles(query, labels).map((r) => ({ title: r.path, value: r.path }));
+      return canGoUp ? [{ title: `${UP}/`, value: UP }, ...ranked] : ranked;
+    }
+
+    function draw(): void {
+      if (renderedLines > 0) stdout.write(`\x1b[${renderedLines}A\r\x1b[J`);
+      entries = computeEntries();
+      if (selectedIndex >= entries.length) selectedIndex = Math.max(0, entries.length - 1);
+      const header = `Select a file to send${where} (Ctrl+C to cancel)`;
+      const filter = `Filter: ${query}`;
+      const start = Math.max(0, Math.min(selectedIndex - Math.floor(limit / 2), Math.max(0, entries.length - limit)));
+      const visible = entries.slice(start, start + limit);
+      const rows = visible.map((entry, i) => `${start + i === selectedIndex ? "›" : " "} ${entry.title}`);
+      if (rows.length === 0) rows.push("  (no matches)");
+      const output = [
+        header,
+        filter,
+        ...rows,
+        "Type to filter · ↑/↓ select · Enter open/select · Ctrl+C cancel",
+      ].join("\n") + "\n";
+      stdout.write(output);
+      renderedLines = output.split("\n").length - 1;
+    }
+
+    function cleanup(): void {
+      if (renderedLines > 0) {
+        stdout.write(`\x1b[${renderedLines}A\r\x1b[J`);
+        renderedLines = 0;
+      }
+      stdout.write("\x1b[?25h");
+    }
+
+    function finish(action: () => void): void {
+      if (done) return;
+      done = true;
+      stdin.off("keypress", onKey);
+      cleanup();
+      stdin.setRawMode(false);
+      stdin.pause();
+      action();
+    }
+
+    function handleKey(text: string, key: { name?: string; ctrl?: boolean; meta?: boolean } | undefined): void {
+      if (done || !key) return;
+      if (key.ctrl && key.name === "c") { finish(() => reject(new Error("cancelled"))); return; }
+      if (key.name === "escape") { finish(() => reject(new Error("cancelled"))); return; }
+      if (key.name === "up") { selectedIndex = Math.max(0, selectedIndex - 1); draw(); return; }
+      if (key.name === "down") { selectedIndex = Math.min(entries.length - 1, selectedIndex + 1); draw(); return; }
+      if (key.name === "return" || key.name === "enter") {
+        const choice = entries[selectedIndex];
+        if (choice) finish(() => resolve(choice.value));
+        return;
+      }
+      if (key.name === "backspace") { query = query.slice(0, -1); selectedIndex = 0; draw(); return; }
+      if (key.ctrl && key.name === "u") { query = ""; selectedIndex = 0; draw(); return; }
+      if (text && !key.ctrl && !key.meta) { query += text; selectedIndex = 0; draw(); }
+    }
+
+    let chain = Promise.resolve();
+    function onKey(text: string, key: { name?: string; ctrl?: boolean; meta?: boolean } | undefined): void {
+      chain = chain
+        .then(() => handleKey(text, key))
+        .catch((error: unknown) => finish(() => reject(error)));
+    }
+
+    stdout.write("\x1b[?25l");
+    emitKeypressEvents(stdin);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on("keypress", onKey);
+    draw();
+  });
 }
 
 export async function pickFile(root: string = process.cwd()): Promise<string> {
@@ -81,26 +165,11 @@ export async function pickFile(root: string = process.cwd()): Promise<string> {
     const { directories, files } = await listDirectory(currentDir);
     const canGoUp = currentDir !== root;
     const labels = [...directories.map((d) => `${d}/`), ...files];
-    if (labels.length === 0 && !canGoUp) throw new Error("no files found to pick from — pass a file path directly");
+    if (labels.length === 0 && !canGoUp) throw new UsageError("no files found to pick from — pass a file path directly");
     const where = currentDir === root ? "" : ` — ${relative(root, currentDir).split(sep).join("/")}`;
-    const choices = [
-      ...(canGoUp ? [{ title: `${UP}/`, value: UP }] : []),
-      ...labels.map((label) => ({ title: label, value: label })),
-    ];
-    const response = await prompts(
-      {
-        type: "autocomplete",
-        name: "entry",
-        message: `Select a file to send${where} (Ctrl+C to cancel)`,
-        choices,
-        suggest: (input: string) => suggestEntries(input, labels, canGoUp),
-        limit,
-      },
-      { onCancel: () => { throw new Error("cancelled"); } },
-    );
-    if (typeof response.entry !== "string") throw new Error("no file selected");
-    if (response.entry === UP) { eraseLastLine(); currentDir = dirname(currentDir); continue; }
-    if (response.entry.endsWith("/")) { eraseLastLine(); currentDir = join(currentDir, response.entry.slice(0, -1)); continue; }
-    return relative(root, join(currentDir, response.entry)).split(sep).join("/");
+    const choice = await promptEntry(labels, canGoUp, where, limit);
+    if (choice === UP) { currentDir = dirname(currentDir); continue; }
+    if (choice.endsWith("/")) { currentDir = join(currentDir, choice.slice(0, -1)); continue; }
+    return relative(root, join(currentDir, choice)).split(sep).join("/");
   }
 }

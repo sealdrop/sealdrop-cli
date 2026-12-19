@@ -31,9 +31,9 @@ const outputPath = join(outDir, outputName);
 mkdirSync(outDir, { recursive: true });
 
 // Bundle to CJS (not the npm package's ESM build) so the SEA entry has no
-// ambiguity around Node SEA's ESM support — and qrcode must be inlined here
-// since the binary has to be fully self-contained.
-console.log("[build-sea] bundling CLI entry (CJS, qrcode inlined)...");
+// ambiguity around Node SEA's ESM support — the bundled output is fully
+// self-contained.
+console.log("[build-sea] bundling CLI entry (CJS, self-contained)...");
 await esbuild.build({
   entryPoints: [join(cliDir, "src/index.ts")],
   bundle: true,

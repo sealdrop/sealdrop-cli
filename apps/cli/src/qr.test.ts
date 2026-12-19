@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import QRCode from "qrcode";
+import { encode } from "uqr";
 import { terminalQr } from "./qr.js";
 
 describe("terminalQr", () => {
   it("renders at one column and half a row per padded QR module", () => {
     const value = "https://sealdrop.io/s/example#key=" + "A".repeat(80);
-    const moduleCount = QRCode.create(value, { errorCorrectionLevel: "M" }).modules.size + 4;
+    const moduleCount = encode(value, { ecc: "M", border: 2 }).size;
     const lines = terminalQr(value).split("\n");
     const visible = lines.map((line) => line.replace(/\u001b\[[0-9;]*m/g, ""));
 
