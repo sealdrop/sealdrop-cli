@@ -1,6 +1,7 @@
 export * from "./encoding.js";
 export * from "./symmetric.js";
 export * from "./asymmetric.js";
+export * from "./xwing.js";
 export * from "./fragments.js";
 export * from "./streaming.js";
 export * from "./integrity.js";

@@ -4,6 +4,31 @@ import { SEND_EXPIRY_PRESETS, RECEIVE_EXPIRY_PRESETS } from "./expiry.js";
 
 const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/, "must be base64url");
 
+export const KEY_EXCHANGE_P256_V1 = "p256-v1" as const;
+export const KEY_EXCHANGE_XWING_V1 = "xwing-v1" as const;
+export const KEY_EXCHANGE_TYPES = [KEY_EXCHANGE_P256_V1, KEY_EXCHANGE_XWING_V1] as const;
+export type KeyExchange = (typeof KEY_EXCHANGE_TYPES)[number];
+
+const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/**
+ * True when `value` is a canonical, unpadded base64url encoding of exactly
+ * `byteLength` bytes (including zero trailing bits in the final character).
+ */
+export function isCanonicalBase64UrlForBytes(value: string, byteLength: number): boolean {
+  const expectedLength = Math.ceil((byteLength * 4) / 3);
+  if (value.length !== expectedLength || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
+  const remainder = byteLength % 3;
+  if (remainder === 0) return true;
+  const last = BASE64URL_ALPHABET.indexOf(value[value.length - 1]!);
+  return remainder === 1 ? (last & 0x0f) === 0 : (last & 0x03) === 0;
+}
+
+const XWING_PUBLIC_KEY_BYTES = 1216;
+const XWING_CIPHERTEXT_BYTES = 1120;
+const WRAPPED_KEY_BYTES = 48;
+const WRAP_IV_BYTES = 12;
+
 export const SendInitSchema = z.object({
   size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
   expiry_preset: z.enum(SEND_EXPIRY_PRESETS),
@@ -15,22 +40,65 @@ export const SendInitSchema = z.object({
   turnstile_token: z.string().optional(),
 });
 
-export const ReceiveInitSchema = z.object({
-  public_key: z.string().min(1),
-  expiry_preset: z.enum(RECEIVE_EXPIRY_PRESETS),
-  turnstile_token: z.string().optional(),
-});
+export const ReceiveInitSchema = z
+  .object({
+    public_key: z.string().min(1).max(4096),
+    key_exchange: z.enum(KEY_EXCHANGE_TYPES).optional(),
+    expiry_preset: z.enum(RECEIVE_EXPIRY_PRESETS),
+    turnstile_token: z.string().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.key_exchange === KEY_EXCHANGE_XWING_V1) {
+      if (!isCanonicalBase64UrlForBytes(value.public_key, XWING_PUBLIC_KEY_BYTES)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["public_key"],
+          message: "must be a canonical 1216-byte base64url X-Wing public key",
+        });
+      }
+    } else if (!/^[A-Za-z0-9_-]+$/.test(value.public_key)) {
+      ctx.addIssue({ code: "custom", path: ["public_key"], message: "must be base64url" });
+    }
+  });
 
-export const ReceiveFileInitSchema = z.object({
-  size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
-  encrypted_metadata: z.string().min(1),
-  metadata_iv: z.string().min(1),
-  file_iv: z.string().min(1),
-  chunk_count: z.number().int().positive().optional().default(1),
-  wrapped_file_key: z.string().min(1),
-  ephemeral_public_key: z.string().min(1),
-  wrapped_key_iv: z.string().min(1),
-});
+export const ReceiveFileInitSchema = z
+  .object({
+    size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
+    encrypted_metadata: z.string().min(1),
+    metadata_iv: z.string().min(1),
+    file_iv: z.string().min(1),
+    chunk_count: z.number().int().positive().optional().default(1),
+    key_exchange: z.enum(KEY_EXCHANGE_TYPES).optional(),
+    wrapped_file_key: z.string().min(1),
+    ephemeral_public_key: z.string().min(1).optional(),
+    kem_ciphertext: z.string().min(1).optional(),
+    wrapped_key_iv: z.string().min(1),
+  })
+  .superRefine((value, ctx) => {
+    if (value.key_exchange === KEY_EXCHANGE_XWING_V1) {
+      if (!isCanonicalBase64UrlForBytes(value.wrapped_file_key, WRAPPED_KEY_BYTES)) {
+        ctx.addIssue({ code: "custom", path: ["wrapped_file_key"], message: "must be a canonical 48-byte base64url value" });
+      }
+      if (!value.kem_ciphertext || !isCanonicalBase64UrlForBytes(value.kem_ciphertext, XWING_CIPHERTEXT_BYTES)) {
+        ctx.addIssue({ code: "custom", path: ["kem_ciphertext"], message: "must be a canonical 1120-byte base64url value" });
+      }
+      if (!isCanonicalBase64UrlForBytes(value.wrapped_key_iv, WRAP_IV_BYTES)) {
+        ctx.addIssue({ code: "custom", path: ["wrapped_key_iv"], message: "must be a canonical 12-byte base64url value" });
+      }
+      if (value.ephemeral_public_key !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["ephemeral_public_key"], message: "must be omitted for X-Wing" });
+      }
+      return;
+    }
+
+    // Legacy P-256 requests from older clients omitted key_exchange entirely.
+    if (!value.ephemeral_public_key) {
+      ctx.addIssue({ code: "custom", path: ["ephemeral_public_key"], message: "required for legacy P-256" });
+    }
+    if (value.kem_ciphertext !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["kem_ciphertext"], message: "not allowed for legacy P-256" });
+    }
+  });
 
 export const HANDOFF_KDF_ITERATIONS = 100_000;
 
