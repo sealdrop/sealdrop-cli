@@ -21,9 +21,9 @@ npx --package @sealdrop/cli sealdrop --help
 
 ### Install without Node.js
 
-Standalone binaries are also published with every release — no Node.js or npm required.
+Standalone binaries are also published with every release — no Node.js or npm required. Standalone macOS binaries require Apple Silicon; Intel Mac users should install with npm (Node.js 22+).
 
-macOS / Linux:
+macOS (Apple Silicon) / Linux:
 
 ```bash
 curl -fsSL https://sealdrop.io/install-cli.sh | bash
