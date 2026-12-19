@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { createInterface, emitKeypressEvents } from "node:readline";
 import { stdin, stderr } from "node:process";
+import { UsageError } from "./errors.js";
 
 export async function readSecret(label: string, file?: string): Promise<string> {
   if (file) {
     if (file === "-") return readAllStdin();
     return (await readFile(file, "utf8")).replace(/[\r\n]+$/, "");
   }
-  if (!stdin.isTTY) throw new Error(`${label} requires an interactive terminal or a secret file`);
+  if (!stdin.isTTY) throw new UsageError(`${label} requires an interactive terminal or a secret file`);
   return hiddenPrompt(`${label}: `);
 }
 

@@ -1,7 +1,10 @@
+import { UsageError } from "./errors.js";
+
 export interface ParsedArgs { positionals: string[]; options: Record<string, string | boolean> }
 
 const BOOLEAN_OPTIONS = new Set([
   "json", "qr", "access-code", "handoff", "force", "no-delete-token", "help", "version", "passphrase",
+  "no-browser", "check",
 ]);
 
 export function parseArgs(args: string[]): ParsedArgs {
@@ -16,7 +19,7 @@ export function parseArgs(args: string[]): ParsedArgs {
     if (BOOLEAN_OPTIONS.has(key)) { options[key] = true; continue; }
     if (equal !== -1) { options[key] = arg.slice(equal + 1); continue; }
     const value = args[++i];
-    if (!value || value.startsWith("--")) throw new Error(`--${key} requires a value`);
+    if (!value || value.startsWith("--")) throw new UsageError(`--${key} requires a value`);
     options[key] = value;
   }
   return { positionals, options };

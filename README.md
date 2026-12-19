@@ -23,7 +23,7 @@ curl -fsSL https://sealdrop.io/install-cli.sh | bash    # macOS / Linux
 irm https://sealdrop.io/install-cli.ps1 | iex            # Windows (PowerShell 7+)
 ```
 
-See [`apps/cli/README.md`](apps/cli/README.md) for commands and usage examples.
+See [`apps/cli/README.md`](apps/cli/README.md) for commands, headless/CI behavior, exit codes, and `sealdrop upgrade` usage examples.
 
 ## Repository layout
 

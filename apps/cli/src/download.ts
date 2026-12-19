@@ -6,13 +6,15 @@ import {
   paddedLength, toBase64Url, unwrapKeyWithAccessCode, unwrapKeyWithPassphrase,
 } from "@sealdrop/crypto";
 import { ApiClient } from "./api.js";
+import { IntegrityError, UsageError } from "./errors.js";
 import { ProgressBar, progress, readSecret } from "./io.js";
 import { stringOption, type ParsedArgs } from "./args.js";
 
 export function parseShareUrl(value: string): { url: URL; fileId: string } {
-  const url = new URL(value);
+  let url: URL;
+  try { url = new URL(value); } catch { throw new UsageError("not a SealDrop share URL"); }
   const match = /^\/s\/([A-Za-z0-9]+)$/.exec(url.pathname);
-  if (!match?.[1]) throw new Error("not a SealDrop share URL");
+  if (!match?.[1]) throw new UsageError("not a SealDrop share URL");
   return { url, fileId: match[1] };
 }
 
@@ -33,7 +35,7 @@ export async function downloadCommand(value: string, args: ParsedArgs): Promise<
     key = await unwrapKeyWithPassphrase(pp.wrappedKey, passphrase, pp.salt, pp.iv);
   } else {
     const fragment = parseSendFragment(url.hash);
-    if (!fragment) throw new Error("share URL has no encryption key");
+    if (!fragment) throw new UsageError("share URL has no encryption key");
     key = await fragmentToKey(fragment);
   }
   const metadata = await decryptMetadata(fromBase64Url(serverMeta.encrypted_metadata), key, new Uint8Array(fromBase64Url(serverMeta.metadata_iv)) as Uint8Array<ArrayBuffer>);
@@ -71,10 +73,10 @@ export async function downloadCommand(value: string, args: ParsedArgs): Promise<
       if (!json) dlBar.update(written);
     }
     if (!json) dlBar.stop();
-    if (written !== metadata.sizeBytes) throw new Error("download ended before the declared file size");
+    if (written !== metadata.sizeBytes) throw new IntegrityError("download ended before the declared file size");
     if (metadata.sha256) {
       const digest = hasher.digest();
-      if (!digest || toBase64Url(digest) !== metadata.sha256) throw new Error("file integrity verification failed");
+      if (!digest || toBase64Url(digest) !== metadata.sha256) throw new IntegrityError("file integrity verification failed");
       integrity = "verified";
     }
     await output.sync();

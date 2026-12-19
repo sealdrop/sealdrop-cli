@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { stdin, stdout } from "node:process";
 import prompts from "prompts";
+import { UsageError } from "./errors.js";
 
 const IGNORED_DIR_NAMES = new Set(["node_modules", ".git", "dist", "dist-sea", "build", "coverage"]);
 const UP = "..";
@@ -72,7 +73,7 @@ function eraseLastLine(): void {
 
 export async function pickFile(root: string = process.cwd()): Promise<string> {
   if (!stdin.isTTY || !stdout.isTTY) {
-    throw new Error("no file given and no interactive terminal available — pass a file path, e.g. sealdrop send ./document.pdf");
+    throw new UsageError("no file given and no interactive terminal available — pass a file path, e.g. sealdrop send ./document.pdf");
   }
   const limit = Math.max(3, Math.min(10, (stdout.rows ?? 24) - 4));
   let currentDir = root;

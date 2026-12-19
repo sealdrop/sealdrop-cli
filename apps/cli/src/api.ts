@@ -1,15 +1,27 @@
 import type { CliConfigResponse, CliUploadGrantResponse, SendMetadataResponse, UploadStatusResponse } from "@sealdrop/shared";
+import { CliError, EXIT_CODES } from "./errors.js";
 
-export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) { super(message); }
+export class ApiError extends CliError {
+  constructor(public readonly status: number, message: string) {
+    super("api_error", message, EXIT_CODES.NETWORK);
+  }
 }
 
 export class ApiClient {
   readonly origin: string;
   constructor(server: string) { this.origin = new URL(server).origin; }
 
+  private async request(path: string, init?: RequestInit): Promise<Response> {
+    try {
+      return await fetch(`${this.origin}${path}`, init);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new CliError("network_error", `network request failed: ${detail}`, EXIT_CODES.NETWORK, { cause: error });
+    }
+  }
+
   private async json<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${this.origin}${path}`, init);
+    const response = await this.request(path, init);
     if (!response.ok) throw new ApiError(response.status, `SealDrop API returned ${response.status}`);
     return response.json() as Promise<T>;
   }
@@ -41,14 +53,14 @@ export class ApiClient {
 
   async uploadPart(fileId: string, part: number, data: Uint8Array): Promise<void> {
     const body = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-    const response = await fetch(`${this.origin}/api/send/${encodeURIComponent(fileId)}/part/${part}`, {
+    const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/part/${part}`, {
       method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: new Blob([body]),
     });
     if (!response.ok) throw new ApiError(response.status, `part ${part} upload failed (${response.status})`);
   }
 
   async complete(fileId: string): Promise<void> {
-    const response = await fetch(`${this.origin}/api/send/${encodeURIComponent(fileId)}/complete`, { method: "PUT" });
+    const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/complete`, { method: "PUT" });
     if (!response.ok) throw new ApiError(response.status, `upload completion failed (${response.status})`);
   }
 
@@ -56,13 +68,13 @@ export class ApiClient {
   metadata(fileId: string): Promise<SendMetadataResponse> { return this.json(`/api/send/${encodeURIComponent(fileId)}/metadata`); }
 
   async blob(fileId: string): Promise<ReadableStream<Uint8Array>> {
-    const response = await fetch(`${this.origin}/api/send/${encodeURIComponent(fileId)}/blob`);
+    const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/blob`);
     if (!response.ok || !response.body) throw new ApiError(response.status, `download failed (${response.status})`);
     return response.body;
   }
 
   async delete(fileId: string, token: string): Promise<void> {
-    const response = await fetch(`${this.origin}/api/send/${encodeURIComponent(fileId)}`, {
+    const response = await this.request(`/api/send/${encodeURIComponent(fileId)}`, {
       method: "DELETE", headers: { "X-Delete-Token": token },
     });
     if (!response.ok) throw new ApiError(response.status, `delete failed (${response.status})`);
