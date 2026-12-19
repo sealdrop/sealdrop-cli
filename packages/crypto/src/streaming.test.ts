@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { Buffer } from "node:buffer";
 import {
   CHUNK_SIZE_BYTES,
   encryptChunk,
@@ -173,16 +174,8 @@ async function streamToArrayBuffer(stream: ReadableStream<Uint8Array>): Promise<
 
 function expectBytesEqual(actual: Uint8Array, expected: Uint8Array): void {
   expect(actual.byteLength).toBe(expected.byteLength);
-  const step = expected.byteLength > 65536 ? 4096 : 1;
-  for (let i = 0; i < expected.byteLength; i += step) {
-    if (actual[i] !== expected[i]) {
-      throw new Error(`byte mismatch at ${i}: ${actual[i]} !== ${expected[i]}`);
-    }
-  }
-  const last = expected.byteLength - 1;
-  if (last >= 0 && actual[last] !== expected[last]) {
-    throw new Error(`byte mismatch at ${last}: ${actual[last]} !== ${expected[last]}`);
-  }
+  // Compare every byte natively instead of deeply enumerating multi-MiB arrays.
+  expect(Buffer.compare(actual, expected)).toBe(0);
 }
 
 describe("encryptStream / decryptStream", () => {
@@ -225,7 +218,7 @@ describe("encryptStream / decryptStream", () => {
     );
     const decrypted = await streamToArrayBuffer(decryptedStream);
 
-    expect(new Uint8Array(decrypted)).toEqual(original);
+    expectBytesEqual(new Uint8Array(decrypted), original);
   });
 
   it("round-trips an empty file", async () => {
@@ -379,7 +372,7 @@ describe("M3 padding round-trips", () => {
     const fullBuffer = await streamToArrayBuffer(decryptStream(stream, key, baseIv, decryptLength));
 
     // Slice to original size — same as SendFilePage.tsx blob.slice(0, meta.sizeBytes)
-    expect(new Uint8Array(fullBuffer.slice(0, meta.sizeBytes))).toEqual(original);
+    expectBytesEqual(new Uint8Array(fullBuffer.slice(0, meta.sizeBytes)), original);
   });
 
   it("Standard backward-compat: decrypts legacy padded files without paddedSizeBytes", async () => {
@@ -432,7 +425,7 @@ describe("M3 padding round-trips", () => {
     });
     const fullBuffer = await streamToArrayBuffer(decryptStream(stream, key, baseIv, decryptLength));
 
-    expect(new Uint8Array(fullBuffer.slice(0, meta.sizeBytes))).toEqual(original);
+    expectBytesEqual(new Uint8Array(fullBuffer.slice(0, meta.sizeBytes)), original);
   });
 
   it("Enhanced padding multi-chunk: extra random chunk after last real chunk", async () => {
@@ -480,6 +473,6 @@ describe("M3 padding round-trips", () => {
     let offset = 0;
     for (const c of decryptedChunks) { full.set(c, offset); offset += c.byteLength; }
 
-    expect(new Uint8Array(full.slice(0, originalSize))).toEqual(original);
+    expectBytesEqual(new Uint8Array(full.slice(0, originalSize)), original);
   });
 });
