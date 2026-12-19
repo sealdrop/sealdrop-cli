@@ -11,7 +11,7 @@ npm install --global @sealdrop/cli
 sealdrop --help
 ```
 
-Node.js 22 or newer is required. The published npm package has no runtime dependencies. No Node.js? Standalone binaries are attached
+Node.js 22 or newer is required. The published npm package has no runtime dependencies. No Node.js? Standalone binaries (Linux x64/arm64, macOS Apple Silicon, Windows x64/arm64; Intel Macs use npm) are attached
 to every [release](https://github.com/sealdrop/sealdrop-cli/releases), with a
 signed checksum manifest (`cli-manifest.json`, verified against the hybrid
 ECDSA + ML-DSA-65 public keys at
