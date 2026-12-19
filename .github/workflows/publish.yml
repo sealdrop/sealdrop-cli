@@ -23,7 +23,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -68,7 +68,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -90,7 +90,7 @@ jobs:
           binary="${binaries[0]}"
           chmod +x "$binary" || true
           "./$binary" --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.os }}-${{ matrix.arch }}
           path: apps/cli/dist-sea/sealdrop-*
@@ -106,11 +106,11 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: binary-*
@@ -121,7 +121,7 @@ jobs:
           SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY: ${{ secrets.SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY }}
         run: node apps/cli/scripts/build-release-manifest.mjs artifacts
       - name: Attach binaries + manifest to the release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
           files: |
