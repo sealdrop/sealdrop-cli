@@ -7,10 +7,11 @@
 // Usage: node build-release-manifest.mjs <artifacts-dir>
 
 import { execSync } from "node:child_process";
-import { createHash, createSign } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ML_DSA_65_ALG, decodePqSeed, normalizePem, signEcdsa, signMlDsa } from "./manifest-crypto.mjs";
 
 const cliDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(cliDir, "package.json"), "utf8"));
@@ -64,7 +65,7 @@ console.log("checksums.txt written");
 // reformat values (e.g. PowerShell's ConvertTo-Json rewrites ISO date-like
 // strings, which would otherwise break verification unpredictably).
 const payload = JSON.stringify({
-  schema: "https://sealdrop.io/schemas/cli-manifest-v1.json",
+  schema: "https://sealdrop.io/schemas/cli-manifest-v2.json",
   version: pkg.version,
   commit,
   built,
@@ -73,17 +74,23 @@ const payload = JSON.stringify({
 
 const out = { payload };
 const signingKeyEnv = process.env["SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM"];
-if (signingKeyEnv) {
-  let signingKey = signingKeyEnv.trim();
-  if ((signingKey.startsWith('"') && signingKey.endsWith('"')) || (signingKey.startsWith("'") && signingKey.endsWith("'"))) {
-    signingKey = signingKey.slice(1, -1).trim();
-  }
-  if (signingKey.includes("\\n")) signingKey = signingKey.replace(/\\n/g, "\n");
-  if (!signingKey.startsWith("-----BEGIN")) signingKey = Buffer.from(signingKey, "base64").toString("utf-8");
-  const signature = createSign("SHA256").update(payload).end().sign(signingKey, "base64");
-  out["signature"] = { alg: "SHA256withECDSA", value: signature };
+const pqSigningKeyEnv = process.env["SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY"];
+if (Boolean(signingKeyEnv) !== Boolean(pqSigningKeyEnv)) {
+  throw new Error(
+    "Set both SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM and SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY, or neither.",
+  );
+}
+if (signingKeyEnv && pqSigningKeyEnv) {
+  out["signature"] = {
+    alg: "SHA256withECDSA",
+    value: signEcdsa(payload, normalizePem(signingKeyEnv, "CLI manifest ECDSA private key")),
+    pq: {
+      alg: ML_DSA_65_ALG,
+      value: signMlDsa(payload, decodePqSeed(pqSigningKeyEnv, "CLI manifest ML-DSA-65 seed")),
+    },
+  };
 } else {
-  console.warn("SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM not set — writing an UNSIGNED manifest (local/dev run only)");
+  console.warn("Signing keys not set — writing an UNSIGNED manifest (local/dev run only)");
 }
 
 writeFileSync(join(artifactsDir, "cli-manifest.json"), JSON.stringify(out, null, 2) + "\n", "utf-8");

@@ -13,8 +13,10 @@ sealdrop --help
 
 Node.js 22 or newer is required. No Node.js? Standalone binaries are attached
 to every [release](https://github.com/sealdrop/sealdrop-cli/releases), with a
-signed checksum manifest (`cli-manifest.json`, verified against the public key
-at [sealdrop.io/cli-manifest-public.pem](https://sealdrop.io/cli-manifest-public.pem)):
+signed checksum manifest (`cli-manifest.json`, verified against the hybrid
+ECDSA + ML-DSA-65 public keys at
+[sealdrop.io/cli-manifest-public.pem](https://sealdrop.io/cli-manifest-public.pem)
+and [sealdrop.io/cli-manifest-pq-public.pem](https://sealdrop.io/cli-manifest-pq-public.pem)):
 
 ```bash
 curl -fsSL https://sealdrop.io/install-cli.sh | bash    # macOS / Linux
