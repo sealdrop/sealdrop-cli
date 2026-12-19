@@ -27,6 +27,7 @@
     "qrcode": "^1.5.3"
   },
   "devDependencies": {
+    "@noble/post-quantum": "0.8.0",
     "@sealdrop/crypto": "workspace:*",
     "@sealdrop/shared": "workspace:*",
     "@types/node": "^25.9.3",

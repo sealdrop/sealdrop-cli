@@ -102,9 +102,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -113,6 +117,7 @@ jobs:
       - name: Build checksums + signed manifest
         env:
           SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM }}
+          SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY: ${{ secrets.SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY }}
         run: node apps/cli/scripts/build-release-manifest.mjs artifacts
       - name: Attach binaries + manifest to the release
         uses: softprops/action-gh-release@v2
