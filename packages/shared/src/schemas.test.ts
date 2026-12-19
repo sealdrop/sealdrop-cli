@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SendInitSchema, ReceiveInitSchema, ReceiveFileInitSchema, ProWaitlistSchema } from "./schemas.js";
+import { SendInitSchema, ReceiveInitSchema, ReceiveFileInitSchema, ProWaitlistSchema, isCanonicalBase64UrlForBytes, KEY_EXCHANGE_XWING_V1, KEY_EXCHANGE_P256_V1 } from "./schemas.js";
 import { MAX_FILE_SIZE_BYTES } from "./limits.js";
 
 const validSendInit = {
@@ -105,5 +105,76 @@ describe("ProWaitlistSchema", () => {
   it("rejects invalid email and campaign values", () => {
     expect(ProWaitlistSchema.safeParse({ ...valid, email: "not-email" }).success).toBe(false);
     expect(ProWaitlistSchema.safeParse({ ...valid, source: "personal-tracker" }).success).toBe(false);
+  });
+});
+
+const XWING_PUBLIC_KEY = "A".repeat(1621) + "A"; // 1216 bytes -> 1622 chars
+const XWING_CIPHERTEXT = "A".repeat(1493) + "A"; // 1120 bytes -> 1494 chars
+const WRAPPED_KEY_48 = "A".repeat(64);
+const IV_12 = "A".repeat(16);
+
+describe("canonical base64url validation", () => {
+  it("accepts canonical encodings and rejects wrong lengths/trailing bits", () => {
+    expect(isCanonicalBase64UrlForBytes(XWING_PUBLIC_KEY, 1216)).toBe(true);
+    expect(isCanonicalBase64UrlForBytes(XWING_PUBLIC_KEY.slice(0, -1) + "B", 1216)).toBe(false);
+    expect(isCanonicalBase64UrlForBytes(XWING_PUBLIC_KEY.slice(0, -1), 1216)).toBe(false);
+    expect(isCanonicalBase64UrlForBytes("A".repeat(43), 32)).toBe(true);
+    expect(isCanonicalBase64UrlForBytes("A".repeat(42) + "B", 32)).toBe(false);
+    expect(isCanonicalBase64UrlForBytes("A".repeat(63) + "=", 48)).toBe(false);
+  });
+});
+
+describe("receive protocol v2 schemas", () => {
+  it("accepts a valid X-Wing receive init", () => {
+    expect(ReceiveInitSchema.safeParse({
+      ...validReceiveInit,
+      key_exchange: KEY_EXCHANGE_XWING_V1,
+      public_key: XWING_PUBLIC_KEY,
+    }).success).toBe(true);
+  });
+
+  it("rejects a wrong-size or non-canonical X-Wing public key", () => {
+    expect(ReceiveInitSchema.safeParse({
+      ...validReceiveInit,
+      key_exchange: KEY_EXCHANGE_XWING_V1,
+      public_key: "A".repeat(122),
+    }).success).toBe(false);
+    expect(ReceiveInitSchema.safeParse({
+      ...validReceiveInit,
+      key_exchange: KEY_EXCHANGE_XWING_V1,
+      public_key: XWING_PUBLIC_KEY.slice(0, -1) + "B",
+    }).success).toBe(false);
+  });
+
+  it("keeps legacy P-256 requests working when key_exchange is omitted or explicit", () => {
+    expect(ReceiveInitSchema.safeParse({ ...validReceiveInit, key_exchange: KEY_EXCHANGE_P256_V1 }).success).toBe(true);
+    expect(ReceiveInitSchema.safeParse({ ...validReceiveInit, key_exchange: "unknown" }).success).toBe(false);
+  });
+
+  const xwingFileInit = {
+    ...validReceiveFileInit,
+    key_exchange: KEY_EXCHANGE_XWING_V1,
+    wrapped_file_key: WRAPPED_KEY_48,
+    wrapped_key_iv: IV_12,
+    kem_ciphertext: XWING_CIPHERTEXT,
+  };
+  delete (xwingFileInit as { ephemeral_public_key?: string }).ephemeral_public_key;
+
+  it("accepts a valid X-Wing file init", () => {
+    expect(ReceiveFileInitSchema.safeParse(xwingFileInit).success).toBe(true);
+  });
+
+  it("rejects X-Wing file init missing ciphertext or carrying legacy fields", () => {
+    expect(ReceiveFileInitSchema.safeParse({ ...xwingFileInit, kem_ciphertext: undefined }).success).toBe(false);
+    expect(ReceiveFileInitSchema.safeParse({ ...xwingFileInit, kem_ciphertext: "A".repeat(100) }).success).toBe(false);
+    expect(ReceiveFileInitSchema.safeParse({ ...xwingFileInit, ephemeral_public_key: "epk" }).success).toBe(false);
+    expect(ReceiveFileInitSchema.safeParse({ ...xwingFileInit, wrapped_file_key: "short" }).success).toBe(false);
+    expect(ReceiveFileInitSchema.safeParse({ ...xwingFileInit, wrapped_key_iv: "short" }).success).toBe(false);
+  });
+
+  it("keeps legacy P-256 file init working", () => {
+    expect(ReceiveFileInitSchema.safeParse(validReceiveFileInit).success).toBe(true);
+    expect(ReceiveFileInitSchema.safeParse({ ...validReceiveFileInit, key_exchange: KEY_EXCHANGE_P256_V1 }).success).toBe(true);
+    expect(ReceiveFileInitSchema.safeParse({ ...validReceiveFileInit, key_exchange: KEY_EXCHANGE_P256_V1, kem_ciphertext: XWING_CIPHERTEXT }).success).toBe(false);
   });
 });

@@ -15,5 +15,8 @@
     "@types/node": "^25.9.3",
     "typescript": "^6.0.0",
     "vitest": "^4.0.0"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.8.0"
   }
 }
