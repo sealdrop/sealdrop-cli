@@ -723,10 +723,10 @@ export async function downloadP2PFile(options: DownloadP2PFileOptions): Promise<
               roomId,
               3,
             );
-            if (channel.readyState === "open") {
-              channel.send(Buffer.from(ackFrame));
-            }
             if (!verified) {
+              if (channel.readyState === "open") {
+                channel.send(Buffer.from(ackFrame));
+              }
               throw new IntegrityError("file integrity verification failed");
             }
             await outputHandle.sync();
@@ -736,6 +736,30 @@ export async function downloadP2PFile(options: DownloadP2PFileOptions): Promise<
             await rename(tempPath, targetPath);
             tempPath = null;
             settled = true;
+            if (channel.readyState === "open") {
+              await new Promise<void>((resolveAck) => {
+                let done = false;
+                const finish = () => {
+                  if (done) return;
+                  done = true;
+                  clearTimeout(timer);
+                  sub.unSubscribe();
+                  resolveAck();
+                };
+                const sub = channel.stateChanged.subscribe((state) => {
+                  if (state === "closed") finish();
+                });
+                const timer = setTimeout(finish, 150);
+                try {
+                  channel.send(Buffer.from(ackFrame));
+                } catch {
+                  finish();
+                }
+                if (channel.readyState === "closed") {
+                  finish();
+                }
+              });
+            }
             const note = manifest.note?.trim() || undefined;
             const result: DownloadP2PFileResult = {
               path: targetPath,

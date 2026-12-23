@@ -2,6 +2,11 @@
 
 All notable changes to the published CLI are recorded here.
 
+## 0.4.1 — 2026-12-23
+
+- Fixed a Direct P2P shutdown race on Windows where the sender closing the DataChannel immediately upon `ack` could beat the receiver's final file flush/rename (`downloadP2PFile` now durably flushes and atomically renames before sending `ack`).
+- Guarded POSIX `0600` file-mode test assertion for Windows compatibility so standalone Windows x64/arm64 SEA releases build cleanly.
+
 ## 0.4.0 — 2026-12-23
 
 - Added Direct P2P transfers (`sealdrop send <file> --p2p [--qr] [--handoff]` and `sealdrop download '<p2p-url>' --yes`) using pure-TypeScript WebRTC (`werift`, zero native addons) for CLI ↔ Browser and CLI ↔ CLI transfers with 48 KiB double-encrypted chunks, ephemeral Cloudflare Realtime TURN / STUN support, mandatory IP-disclosure consent gate, path-traversal protection, and streaming chained SHA-256 verification.

@@ -23,7 +23,9 @@ describe("plus token store and CLI command", () => {
       const path = await savePlusToken(token, env);
       expect(path).toBe(plusConfigPath(env));
       const info = await stat(path);
-      expect(info.mode & 0o777).toBe(0o600);
+      if (process.platform !== "win32") {
+        expect(info.mode & 0o777).toBe(0o600);
+      }
       expect(await loadPlusToken(env)).toBe(token);
 
       const envToken = "sdp_v1.eyJ2IjoyfQ.envsig123456";
