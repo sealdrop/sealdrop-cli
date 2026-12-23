@@ -15,6 +15,7 @@ export interface AuthOptions {
   noBrowser: boolean;
   authTimeoutSeconds: number;
   authUrlFile?: string;
+  plusToken?: string;
   /** Test hook; defaults to 1.5 seconds. */
   pollIntervalMs?: number;
 }
@@ -62,6 +63,11 @@ export async function getUploadGrant(
   url.searchParams.set("secret_proof", secretProof);
   url.searchParams.set("size_bytes", String(sizeBytes));
   url.searchParams.set("expiry_preset", expiryPreset);
+  const freeLimitBytes = config.free_max_file_size_bytes ?? 2 * 1024 * 1024 * 1024;
+  const needsPlusInHash = expiryPreset !== "p2p" && Boolean(options.plusToken?.trim()) && sizeBytes > freeLimitBytes;
+  if (needsPlusInHash) {
+    url.hash = `plus=${encodeURIComponent(options.plusToken!.trim())}`;
+  }
 
   const deadline = Date.now() + options.authTimeoutSeconds * 1000;
   const opened = shouldOpenBrowser(options.noBrowser) ? openBrowser(url.href) : false;
@@ -70,17 +76,21 @@ export async function getUploadGrant(
     await writeFile(options.authUrlFile, `${url.href}\n`, { mode: 0o600 });
   }
 
+  const logUrl = needsPlusInHash && opened
+    ? `${url.origin}${url.pathname}${url.search}`
+    : url.href;
+
   if (options.json) {
     stderr.write(`${JSON.stringify({
       event: "authorization_required",
-      url: url.href,
+      url: logUrl,
       expiresAt: new Date(deadline).toISOString(),
       browserOpened: opened,
     })}\n`);
   } else {
     progress(opened
-      ? `Approve this upload in the browser…\nIf it did not open, visit: ${url.href}`
-      : `Open this URL to authorize the upload:\n${url.href}`, false);
+      ? `Approve this upload in the browser…\nIf it did not open, visit: ${logUrl}`
+      : `Open this URL to authorize the upload:\n${logUrl}`, false);
   }
 
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;

@@ -9,3 +9,4 @@ export * from "./passphrase.js";
 export * from "./padding.js";
 export * from "./access-code.js";
 export * from "./handoff.js";
+export * from "./p2p.js";

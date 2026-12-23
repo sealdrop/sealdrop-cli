@@ -2,7 +2,10 @@ import {
   MAX_FILE_SIZE_BYTES,
   type CliConfigResponse,
   type CliUploadGrantResponse,
+  type P2PRoomInitResponse,
+  type PlusStatusResponse,
   type PublicLimitsResponse,
+  type SendFileStatusResponse,
   type SendMetadataResponse,
   type UploadStatusResponse,
 } from "@sealdrop/shared";
@@ -62,7 +65,16 @@ export async function buildApiError(response: Response, fallbackMessage: string)
 
 export class ApiClient {
   readonly origin: string;
-  constructor(server: string) { this.origin = new URL(server).origin; }
+  private readonly plusToken?: string;
+  constructor(server: string, plusToken?: string) {
+    this.origin = new URL(server).origin;
+    if (plusToken?.trim()) this.plusToken = plusToken.trim();
+  }
+
+  private plusHeaders(overrideToken?: string): Record<string, string> {
+    const token = (overrideToken ?? this.plusToken)?.trim();
+    return token ? { "X-SealDrop-Plus-Token": token } : {};
+  }
 
   private async request(path: string, init?: RequestInit): Promise<Response> {
     try {
@@ -80,11 +92,15 @@ export class ApiClient {
   }
 
   async config(): Promise<CliConfigResponse> {
-    try { return await this.json("/api/cli/config"); }
+    try { return await this.json("/api/cli/config", { headers: this.plusHeaders() }); }
     catch (error) {
       if (error instanceof ApiError && error.status === 404) return { upload_authorization_required: false, verification_url: "" };
       throw error;
     }
+  }
+
+  plusStatus(overrideToken?: string): Promise<PlusStatusResponse> {
+    return this.json("/api/plus/status", { headers: this.plusHeaders(overrideToken) });
   }
 
   async limits(): Promise<PublicLimitsResponse> {
@@ -117,6 +133,19 @@ export class ApiClient {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...this.plusHeaders(),
+        ...(grant ? { "X-CLI-Upload-Grant": grant.id, "X-CLI-Device-Secret": grant.secret } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  createP2PRoom(body: { join_token_hash: string }, grant?: { id: string; secret: string }): Promise<P2PRoomInitResponse> {
+    return this.json("/api/p2p/rooms", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...this.plusHeaders(),
         ...(grant ? { "X-CLI-Upload-Grant": grant.id, "X-CLI-Device-Secret": grant.secret } : {}),
       },
       body: JSON.stringify(body),
@@ -143,6 +172,14 @@ export class ApiClient {
     const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/blob`);
     if (!response.ok || !response.body) throw await buildApiError(response, `download failed (${response.status})`);
     return response.body;
+  }
+
+  async status(fileId: string, token: string): Promise<SendFileStatusResponse> {
+    const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/status`, {
+      method: "GET", headers: { "X-Delete-Token": token },
+    });
+    if (!response.ok) throw await buildApiError(response, `status check failed (${response.status})`);
+    return response.json() as Promise<SendFileStatusResponse>;
   }
 
   async delete(fileId: string, token: string): Promise<void> {

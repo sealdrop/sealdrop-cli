@@ -127,15 +127,35 @@ export const CreateOpenLinkSchema = z.object({
   kdf_iterations: z.literal(HANDOFF_KDF_ITERATIONS),
 });
 
+export const CLI_P2P_EXPIRY_PRESET = "p2p" as const;
+
 export const CliUploadAuthorizationSchema = z.object({
   request_nonce: base64url.length(43, "must be 32 bytes"),
   secret_proof: base64url.length(43, "must be a SHA-256 digest"),
   size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
-  expiry_preset: z.enum(SEND_EXPIRY_PRESETS),
+  expiry_preset: z.enum([...SEND_EXPIRY_PRESETS, CLI_P2P_EXPIRY_PRESET]),
   turnstile_token: z.string().min(1).optional(),
+}).superRefine((value, ctx) => {
+  if (value.expiry_preset === CLI_P2P_EXPIRY_PRESET && value.size_bytes !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["size_bytes"],
+      message: "p2p authorization must use size_bytes=1",
+    });
+  }
 });
 
-export const PRO_WAITLIST_ROLES = ["accountant", "tax-advisor", "bookkeeper", "other"] as const;
+export const PRO_WAITLIST_ROLES = [
+  "accountant",
+  "tax-advisor",
+  "bookkeeper",
+  "legal",
+  "healthcare",
+  "agency",
+  "security-it",
+  "other",
+] as const;
+export type ProWaitlistRole = (typeof PRO_WAITLIST_ROLES)[number];
 export const PRO_WAITLIST_FREQUENCIES = ["weekly", "monthly", "quarterly", "rarely"] as const;
 
 export const ProWaitlistSchema = z.object({
@@ -180,6 +200,16 @@ export function buildReceiveAppAttestClientData(params: {
   return `sealdrop-receive-v1\n${params.challenge}\n${params.key_exchange}\n${params.expiry_preset}\n${params.public_key}`;
 }
 
+export const P2P_ROOM_ID_PATTERN = /^[a-f0-9]{32}$/;
+
+export const P2PRoomInitSchema = z.object({
+  join_token_hash: z.string().refine(
+    (v) => isCanonicalBase64UrlForBytes(v, 32),
+    "must be a canonical 32-byte base64url SHA-256 digest",
+  ),
+  turnstile_token: z.string().min(1).optional(),
+});
+
 export type SendInitInput = z.infer<typeof SendInitSchema>;
 export type ReceiveInitInput = z.infer<typeof ReceiveInitSchema>;
 export type ReceiveFileInitInput = z.infer<typeof ReceiveFileInitSchema>;
@@ -188,3 +218,4 @@ export type CliUploadAuthorizationInput = z.infer<typeof CliUploadAuthorizationS
 export type ProWaitlistInput = z.infer<typeof ProWaitlistSchema>;
 export type AppAttestChallengeRequestInput = z.infer<typeof AppAttestChallengeRequestSchema>;
 export type AppAttestRegisterInput = z.infer<typeof AppAttestRegisterSchema>;
+export type P2PRoomInitInput = z.infer<typeof P2PRoomInitSchema>;

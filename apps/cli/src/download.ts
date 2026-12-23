@@ -6,6 +6,7 @@ import {
   paddedLength, toBase64Url, unwrapKeyWithAccessCode, unwrapKeyWithPassphrase,
 } from "@sealdrop/crypto";
 import { ApiClient } from "./api.js";
+import { downloadP2PFile, isP2PUrl } from "./p2p.js";
 import { IntegrityError, UsageError } from "./errors.js";
 import { ProgressBar, progress, readSecret } from "./io.js";
 import { resolveHandoffCode } from "./other-commands.js";
@@ -22,6 +23,24 @@ export function parseShareUrl(value: string): { url: URL; fileId: string } {
 export async function downloadCommand(value: string, args: ParsedArgs): Promise<void> {
   const json = args.options["json"] === true;
   const targetValue = parseHandoffCode(value) ? await resolveHandoffCode(value, args) : value;
+  if (isP2PUrl(targetValue)) {
+    const result = await downloadP2PFile({
+      shareUrl: targetValue,
+      ...(stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"]
+        ? { serverOverride: stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"]! }
+        : {}),
+      ...(stringOption(args.options, "output") ? { output: stringOption(args.options, "output")! } : {}),
+      force: args.options["force"] === true,
+      yes: args.options["yes"] === true,
+      json,
+    });
+    if (json) console.log(JSON.stringify({ mode: "p2p", ...result }));
+    else {
+      console.log(`Saved ${result.path} (P2P integrity verified)`);
+      if (result.note) console.log(`Note: ${result.note}`);
+    }
+    return;
+  }
   const { url, fileId } = parseShareUrl(targetValue);
   const server = stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"] ?? url.origin;
   const api = new ApiClient(server);
