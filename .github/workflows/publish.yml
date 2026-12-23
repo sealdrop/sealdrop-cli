@@ -56,7 +56,7 @@ jobs:
           # macOS x64 standalone binaries are intentionally omitted: Node.js SEA
           # is unsupported on Intel macOS (nodejs/node#59553 / #62893). Intel Mac
           # users install via npm (Node.js 22+) instead.
-          - os: macos-15
+          - os: macos-latest
             arch: arm64
           - os: windows-latest
             arch: x64
