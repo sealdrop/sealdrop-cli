@@ -2,7 +2,7 @@ import { parseHandoffCode } from "@sealdrop/crypto";
 import { parseArgs } from "./args.js";
 import { sendCommand } from "./send.js";
 import { downloadCommand } from "./download.js";
-import { deleteCommand, handoffCommand, limitsCommand, openCommand } from "./other-commands.js";
+import { deleteCommand, handoffCommand, limitsCommand, openCommand, plusCommand, statusCommand } from "./other-commands.js";
 import { pickFile } from "./filePicker.js";
 import { upgradeCommand } from "./upgrade.js";
 import { UsageError, reportCliError } from "./errors.js";
@@ -11,17 +11,19 @@ import { VERSION } from "./version.js";
 const HELP = `SealDrop CLI ${VERSION}
 
 Usage:
-  sealdrop send <file> [--expires open-once|1h|today|3d|7d] [--padding standard|enhanced|maximum]
+  sealdrop send <file> [--p2p] [--expires open-once|1h|today|3d|7d] [--padding standard|enhanced|maximum]
                     [--note text] [--passphrase] [--passphrase-file path|-]
                     [--access-code] [--handoff] [--qr] [--no-delete-token]
                     [--no-browser] [--auth-timeout seconds] [--auth-url-file path]
-  sealdrop download <share-url|handoff-code> [--output path] [--force]
+  sealdrop download <share-url|p2p-url|handoff-code> [--output path] [--force] [--yes]
                     [--passphrase-file path|-] [--access-code-file path|-]
   sealdrop open <handoff-code> [--url-only] [--output path] [--force]
                     [--passphrase-file path|-] [--access-code-file path|-]
+  sealdrop status <delete-url>
   sealdrop delete <delete-url>
   sealdrop handoff <sealdrop-url> [--qr]
   sealdrop limits [--server URL] [--json]
+  sealdrop plus <activate <token>|status|clear> [--server URL] [--json]
   sealdrop upgrade [--check] [--force]
 
 Global options: --server URL, --json, --help, --version
@@ -42,6 +44,11 @@ export async function run(argv = process.argv.slice(2)): Promise<void> {
     await limitsCommand(args);
     return;
   }
+  if (command === "plus") {
+    if (args.positionals.length > 2) throw new UsageError("too many positional arguments for plus");
+    await plusCommand(args.positionals[0], args.positionals[1], args);
+    return;
+  }
   let input = args.positionals[0];
   if (!input && command === "send") input = await pickFile();
   if (!input) throw new UsageError(`${command} requires an input`);
@@ -57,6 +64,7 @@ export async function run(argv = process.argv.slice(2)): Promise<void> {
     case "send": await sendCommand(input, args); break;
     case "download": await downloadCommand(input, args); break;
     case "open": await openCommand(input, args); break;
+    case "status": await statusCommand(input, args); break;
     case "delete": await deleteCommand(input, args); break;
     case "handoff": await handoffCommand(input, args); break;
     default: throw new UsageError(`unknown command: ${command}`);

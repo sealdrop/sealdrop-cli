@@ -63,6 +63,15 @@ export interface SendInitResponse {
   delete_token?: string;
 }
 
+export type SendFileLifecycleStatus = "active" | "downloaded" | "revoked" | "expired";
+
+export interface SendFileStatusResponse {
+  status: SendFileLifecycleStatus;
+  remaining_downloads: number;
+  storage_cleaned: boolean;
+  expires_at: string;
+}
+
 export interface SendMetadataResponse {
   encrypted_metadata: string;
   metadata_iv: string;
@@ -130,14 +139,44 @@ export interface PublicLimitsResponse {
   hard_max_file_size_bytes: number;
 }
 
+export type PlusPlan = "plus_monthly" | "plus_yearly" | "plus_lifetime";
+
+export interface PlusStatusResponse {
+  active: boolean;
+  source?: "token" | "storekit";
+  plan?: PlusPlan | string;
+  expires_at?: string | null;
+  reason?: string;
+  limits: {
+    max_file_size_bytes: number;
+    daily_upload_bytes: number | null;
+    hourly_upload_count: number | null;
+  };
+}
+
 export interface CliConfigResponse {
   upload_authorization_required: boolean;
   verification_url: string;
   max_file_size_bytes?: number;
+  free_max_file_size_bytes?: number;
+  plus_active?: boolean;
 }
 
 export interface CliUploadGrantResponse {
   status: "approved";
   grant_id: string;
   expires_at: string;
+}
+
+export interface P2PIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface P2PRoomInitResponse {
+  room_id: string;
+  host_token: string;
+  expires_at: string;
+  ice_servers?: P2PIceServer[];
 }

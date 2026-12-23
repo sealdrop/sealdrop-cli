@@ -6,10 +6,16 @@ describe("safeErrorForLog", () => {
     const error = new Error(
       "failed Authorization: Bearer super-secret bearer two-secret " +
       "sdt_v1_abcdefghijklmnopqrstuvwxyz " +
+      "sdp_v1.eyJ2IjoxfQ.abcdef1234567890 " +
       "X-CLI-Device-Secret: device-secret " +
       "X-CLI-Upload-Grant: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa " +
       "X-Delete-Token: delete-secret " +
-      "turnstile_token: turnstile-secret",
+      "X-SealDrop-Plus-Token: plus-header-secret " +
+      "X-StoreKit-Transaction-JWS: storekit-jws-secret " +
+      "turnstile_token: turnstile-secret " +
+      "host_token: p2p-host-secret " +
+      "\"join_token\":\"p2p-join-secret\" " +
+      "\"credential\":\"turn-cred-secret\"",
     );
     error.name = "Bearer name-secret";
 
@@ -19,10 +25,17 @@ describe("safeErrorForLog", () => {
       "super-secret",
       "two-secret",
       "abcdefghijklmnopqrstuvwxyz",
+      "eyJ2IjoxfQ",
+      "abcdef1234567890",
       "device-secret",
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "delete-secret",
+      "plus-header-secret",
+      "storekit-jws-secret",
       "turnstile-secret",
+      "p2p-host-secret",
+      "p2p-join-secret",
+      "turn-cred-secret",
       "name-secret",
     ]) {
       expect(serialized).not.toContain(secret);

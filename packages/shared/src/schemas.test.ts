@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SendInitSchema, ReceiveInitSchema, ReceiveFileInitSchema, ProWaitlistSchema, isCanonicalBase64UrlForBytes, KEY_EXCHANGE_XWING_V1, KEY_EXCHANGE_P256_V1 } from "./schemas.js";
+import { SendInitSchema, ReceiveInitSchema, ReceiveFileInitSchema, ProWaitlistSchema, CliUploadAuthorizationSchema, isCanonicalBase64UrlForBytes, KEY_EXCHANGE_XWING_V1, KEY_EXCHANGE_P256_V1 } from "./schemas.js";
 import { MAX_FILE_SIZE_BYTES } from "./limits.js";
 
 const validSendInit = {
@@ -118,6 +118,10 @@ describe("ProWaitlistSchema", () => {
   it("accepts a consented professional lead", () => {
     expect(ProWaitlistSchema.safeParse(valid).success).toBe(true);
     expect(ProWaitlistSchema.safeParse({ ...valid, language: "mk" }).success).toBe(true);
+    for (const role of ["legal", "healthcare", "agency", "security-it"]) {
+      expect(ProWaitlistSchema.safeParse({ ...valid, role }).success).toBe(true);
+    }
+    expect(ProWaitlistSchema.safeParse({ ...valid, role: "invalid-role" }).success).toBe(false);
   });
 
   it("requires explicit consent", () => {
@@ -132,6 +136,26 @@ describe("ProWaitlistSchema", () => {
 
   it("rejects an explicitly empty turnstile_token", () => {
     expect(ProWaitlistSchema.safeParse({ ...valid, turnstile_token: "" }).success).toBe(false);
+  });
+});
+
+describe("CliUploadAuthorizationSchema (p2p grant)", () => {
+  const base = {
+    request_nonce: "A".repeat(43),
+    secret_proof: "B".repeat(43),
+  };
+
+  it("accepts p2p grant only with size_bytes=1 and keeps SendInitSchema rejecting p2p", () => {
+    expect(CliUploadAuthorizationSchema.safeParse({ ...base, expiry_preset: "p2p", size_bytes: 1 }).success).toBe(true);
+    expect(CliUploadAuthorizationSchema.safeParse({ ...base, expiry_preset: "p2p", size_bytes: 100 }).success).toBe(false);
+    expect(SendInitSchema.safeParse({
+      size_bytes: 1,
+      expiry_preset: "p2p",
+      encrypted_metadata: "m",
+      metadata_iv: "iv",
+      file_iv: "fiv",
+      chunk_count: 1,
+    }).success).toBe(false);
   });
 });
 

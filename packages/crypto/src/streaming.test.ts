@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Buffer } from "node:buffer";
 import {
   CHUNK_SIZE_BYTES,
+  deriveChunkIv,
   encryptChunk,
   decryptChunk,
   chunkFile,
@@ -56,6 +57,32 @@ describe("encryptChunk / decryptChunk", () => {
 
     const encrypted = await encryptChunk(plaintext.buffer as ArrayBuffer, key, baseIv, 0);
     await expect(decryptChunk(encrypted, key, baseIv, 1)).rejects.toThrow();
+
+    const encrypted1 = await encryptChunk(plaintext.buffer as ArrayBuffer, key, baseIv, 1);
+    await expect(decryptChunk(encrypted1, key, baseIv, 2)).rejects.toThrow();
+  });
+
+  it("derives true 64-bit big-endian chunk IVs matching Swift CryptoKit", () => {
+    const zeroBase = new Uint8Array(12);
+    expect(Array.from(deriveChunkIv(zeroBase, 0))).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(Array.from(deriveChunkIv(zeroBase, 1))).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    expect(Array.from(deriveChunkIv(zeroBase, 0x0102030405))).toEqual([0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5]);
+    expect(() => deriveChunkIv(zeroBase, -1)).toThrow(RangeError);
+  });
+
+  it("decrypts legacy 32-bit-wrapped chunk IVs at chunkIndex >= 1 for backward compatibility", async () => {
+    const key = await generateFileKey();
+    const baseIv = generateIV();
+    const plaintext = crypto.getRandomValues(new Uint8Array(128));
+    const legacyIv = new Uint8Array(12) as Uint8Array<ArrayBuffer>;
+    legacyIv.set(baseIv, 0);
+    for (let i = 0; i < 8; i++) {
+      legacyIv[11 - i] = (baseIv[11 - i]! ^ ((1 >> (i * 8)) & 0xff)) as number;
+    }
+    expect(legacyIv[7]).not.toBe(deriveChunkIv(baseIv, 1)[7]);
+    const legacyCiphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: legacyIv }, key, plaintext);
+    const decrypted = await decryptChunk(legacyCiphertext, key, baseIv, 1);
+    expect(new Uint8Array(decrypted)).toEqual(plaintext);
   });
 
   it("rejects decrypt with wrong key", async () => {

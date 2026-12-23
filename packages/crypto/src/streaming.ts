@@ -9,7 +9,25 @@ export function encryptedChunkLength(plaintextLength: number): number {
   return plaintextLength + GCM_TAG_BYTES;
 }
 
-function deriveChunkIv(baseIv: Uint8Array<ArrayBuffer>, chunkIndex: number): Uint8Array<ArrayBuffer> {
+export function deriveChunkIv(baseIv: Uint8Array<ArrayBuffer>, chunkIndex: number): Uint8Array<ArrayBuffer> {
+  if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0) {
+    throw new RangeError("chunkIndex must be a non-negative safe integer");
+  }
+  const iv = new Uint8Array(IV_BYTES) as Uint8Array<ArrayBuffer>;
+  iv.set(baseIv, 0);
+  const idx = BigInt(chunkIndex);
+  for (let i = 0; i < 8; i++) {
+    iv[IV_BYTES - 1 - i] = (baseIv[IV_BYTES - 1 - i]! ^ Number((idx >> BigInt(i * 8)) & 0xffn)) as number;
+  }
+  return iv;
+}
+
+/**
+ * Legacy 32-bit-wrapped chunk IV formula emitted by pre-fix Web/CLI clients
+ * for chunkIndex >= 1. Used solely as an authenticated fallback in decryptChunk
+ * so existing in-flight >10 MiB links remain readable until expiry.
+ */
+function deriveLegacyBuggyChunkIv(baseIv: Uint8Array<ArrayBuffer>, chunkIndex: number): Uint8Array<ArrayBuffer> {
   const iv = new Uint8Array(IV_BYTES) as Uint8Array<ArrayBuffer>;
   iv.set(baseIv, 0);
   for (let i = 0; i < 8; i++) {
@@ -35,7 +53,15 @@ export async function decryptChunk(
   chunkIndex: number,
 ): Promise<ArrayBuffer> {
   const iv = deriveChunkIv(baseIv, chunkIndex);
-  return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  try {
+    return await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  } catch (err) {
+    if (chunkIndex > 0 && chunkIndex < 0x100000000) {
+      const legacyIv = deriveLegacyBuggyChunkIv(baseIv, chunkIndex);
+      return crypto.subtle.decrypt({ name: "AES-GCM", iv: legacyIv }, key, ciphertext);
+    }
+    throw err;
+  }
 }
 
 export interface Chunk {

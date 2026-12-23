@@ -67,12 +67,25 @@ printf '%s' "$SEALDROP_PASSPHRASE" |
 
 When sealdrop.io has bot protection enabled, the CLI opens a browser for a one-time Turnstile authorization. No persistent API credential is stored. For headless/SSH use, pass `--no-browser` to skip the browser launch, optionally write the URL with `--auth-url-file path`, and make sure a human opens that URL on another device within 5 minutes. `--auth-timeout seconds` changes the wait timeout.
 
+### Direct P2P (WebRTC, no cloud storage)
+
+Send files of any size directly peer-to-peer (CLI ↔ Browser or CLI ↔ CLI) with zero bytes stored in R2:
+
+```bash
+sealdrop send ./archive.tar.zst --p2p
+sealdrop send ./archive.tar.zst --p2p --qr --handoff
+sealdrop download 'https://sealdrop.io/p/<roomId>#key=...' --yes
+```
+
+Direct P2P double-encrypts SDP/ICE signaling and 48 KiB DataChannel chunks with AES-256-GCM derived from the `#key=` fragment. Because WebRTC connects peers directly (or through ephemeral 30-minute Cloudflare Realtime TURN relays when configured for strict NATs), it may reveal peer IP addresses—use standard Relay mode if you need IP privacy. Receiving requires `--yes` in non-interactive shells or confirming the IP notice interactively.
+
 ## Download and open
 
 Always quote links so the shell preserves the `#key=` fragment:
 
 ```bash
 sealdrop download 'https://sealdrop.io/s/...#key=...'
+sealdrop download 'https://sealdrop.io/p/...#key=...' --yes
 sealdrop download 'https://sealdrop.io/s/...#key=...' --output ./received.pdf
 sealdrop download 'A7KP2M 482 913 774' --output ./received.pdf
 sealdrop open A7KP2M 482 913 774
@@ -81,14 +94,15 @@ sealdrop open A7KP2M 482 913 774 --url-only
 
 Downloads are streamed to a temporary file, decrypted locally, and renamed only after the encrypted metadata and integrity digest verify successfully. If the sender included an encrypted note, it is printed after download (and included as `note` in `--json` output). `sealdrop open` resolves a 10-minute one-time handoff code and downloads send links automatically, or prints drop/owner/delete links (pass `--url-only` to print a send link without downloading).
 
-## Handoff and deletion
+## Handoff, status, and deletion
 
 ```bash
 sealdrop handoff 'SEALDROP_URL' --qr
+sealdrop status 'DELETE_URL'
 sealdrop delete 'DELETE_URL'
 ```
 
-`sealdrop handoff` accepts send (`/s/<id>`), delete (`/s/<id>/delete`), drop (`/r/<dropId>`), and owner (`/r/<dropId>/owner`) URLs. Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
+`sealdrop status` checks whether a sent file is still active, downloaded, revoked, or expired (and whether encrypted storage has been purged), using only the delete token header. `sealdrop handoff` accepts send (`/s/<id>`), delete (`/s/<id>/delete`), drop (`/r/<dropId>`), and owner (`/r/<dropId>/owner`) URLs. Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
 
 ## Upgrade
 
@@ -114,6 +128,18 @@ sealdrop limits --server https://drop.example.com --json
 - On **sealdrop.io** (free tier, no account required): **2 GiB per file**, **10 GiB per day**, and **25 uploads per hour**. Oversized files fail fast before opening the browser or hashing.
 - Need larger transfers on **sealdrop.io**? **SealDrop Plus** on iPhone, iPad, and Mac supports up to **25 GiB per file** and **100 GiB per day** ([sealdrop.io/apps](https://sealdrop.io/apps)).
 - **Self-hosted** deployments support up to the **200 GiB** protocol maximum via `--server` or `SEALDROP_SERVER`.
+
+## SealDrop Plus tokens (accountless CLI)
+
+Activate an Ed25519-signed offline entitlement token (`sdp_v1.<payload>.<sig>`) without creating an account:
+
+```bash
+sealdrop plus activate 'sdp_v1.<payload>.<sig>'
+sealdrop plus status
+sealdrop plus clear
+```
+
+Tokens are saved with `0600` permissions at `$XDG_CONFIG_HOME/sealdrop/plus.json` (or `~/.config/sealdrop/plus.json`), or passed ephemerally via `SEALDROP_PLUS_TOKEN`. They are sent only in the `X-SealDrop-Plus-Token` header (or URL fragment `#plus=` during browser authorization).
 
 ## Custom servers and automation
 

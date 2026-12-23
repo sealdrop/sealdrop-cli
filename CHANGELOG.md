@@ -2,6 +2,13 @@
 
 All notable changes to the published CLI are recorded here.
 
+## 0.4.0 — 2026-12-23
+
+- Added Direct P2P transfers (`sealdrop send <file> --p2p [--qr] [--handoff]` and `sealdrop download '<p2p-url>' --yes`) using pure-TypeScript WebRTC (`werift`, zero native addons) for CLI ↔ Browser and CLI ↔ CLI transfers with 48 KiB double-encrypted chunks, ephemeral Cloudflare Realtime TURN / STUN support, mandatory IP-disclosure consent gate, path-traversal protection, and streaming chained SHA-256 verification.
+- Added accountless SealDrop Plus token support (`sealdrop plus activate|status|clear`, `SEALDROP_PLUS_TOKEN`, `0600` config storage) forwarding `X-SealDrop-Plus-Token` on Relay and Direct P2P requests.
+- Added zero-knowledge burn confirmation details to `sealdrop status`.
+- Fixed 64-bit `deriveChunkIv` interoperability with Apple CryptoKit (big-endian `BigInt` with single-retry legacy fallback).
+
 ## 0.3.0 — 2026-12-23
 
 - Added `sealdrop limits [--server URL] [--json]` to inspect active server upload limits (falls back cleanly to the 200 GiB protocol maximum on older servers).

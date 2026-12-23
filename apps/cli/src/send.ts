@@ -9,6 +9,8 @@ import {
 import { MAX_FILE_SIZE_BYTES, SEND_EXPIRY_PRESETS, TRANSPORT_CHUNKS_PER_PART, type SendExpiryPreset } from "@sealdrop/shared";
 import { ApiClient, ApiError, retry } from "./api.js";
 import { DEFAULT_AUTH_TIMEOUT_SECONDS, getUploadGrant } from "./auth.js";
+import { loadPlusToken } from "./plus-store.js";
+import { sendP2PFile } from "./p2p.js";
 import { UsageError } from "./errors.js";
 import { ProgressBar, progress, readSecret } from "./io.js";
 import { terminalQr } from "./qr.js";
@@ -50,6 +52,67 @@ export function parseAuthTimeout(value: string | undefined): number {
 
 export async function sendCommand(filePath: string, args: ParsedArgs): Promise<void> {
   const json = args.options["json"] === true;
+  if (args.options["p2p"] === true) {
+    const conflicting = ["expires", "padding", "passphrase", "passphrase-file", "access-code", "no-delete-token"]
+      .filter((flag) => args.options[flag] !== undefined);
+    if (conflicting.length > 0) {
+      throw new UsageError(`--p2p cannot be combined with ${conflicting.map((f) => `--${f}`).join(", ")}`);
+    }
+    const authTimeoutSeconds = parseAuthTimeout(stringOption(args.options, "auth-timeout"));
+    const authUrlFile = stringOption(args.options, "auth-url-file");
+    const info = await stat(filePath);
+    if (!info.isFile() || info.size <= 0) throw new Error("input must be a non-empty regular file");
+    const server = stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"] ?? "https://sealdrop.io";
+    const plusToken = await loadPlusToken();
+    const api = new ApiClient(server, plusToken);
+    const cliConfig = await api.config();
+    const grant = await getUploadGrant(api, 1, "p2p", {
+      json,
+      noBrowser: args.options["no-browser"] === true,
+      authTimeoutSeconds,
+      ...(authUrlFile ? { authUrlFile } : {}),
+    }, cliConfig);
+
+    const note = stringOption(args.options, "note");
+    let handoffCode: string | undefined;
+    const result = await sendP2PFile({
+      api,
+      filePath,
+      ...(note ? { note } : {}),
+      ...(grant ? { grant } : {}),
+      json,
+      onLinkReady: async (shareUrl, expiresAt) => {
+        if (args.options["handoff"]) {
+          const encrypted = await encryptHandoffUrl(shareUrl);
+          const handoff = await api.createOpenLink({
+            encrypted_payload: encrypted.encryptedPayload,
+            payload_iv: encrypted.payloadIv,
+            kdf_salt: encrypted.kdfSalt,
+            kdf_iterations: encrypted.kdfIterations,
+          });
+          handoffCode = `${handoff.handoff_id} ${encrypted.secret.slice(0, 3)} ${encrypted.secret.slice(3, 6)} ${encrypted.secret.slice(6)}`;
+        }
+        if (json) {
+          process.stderr.write(`${JSON.stringify({ event: "p2p_waiting", shareUrl, expiresAt, ...(handoffCode ? { handoffCode } : {}) })}\n`);
+        } else {
+          progress("Direct P2P connects via WebRTC and may reveal peer IP addresses. Keep this command running until the transfer finishes.", false);
+          console.log(`P2P URL: ${shareUrl}`);
+          if (handoffCode) console.log(`Handoff code: ${handoffCode}`);
+          if (args.options["qr"]) console.log(terminalQr(handoffCode ?? shareUrl));
+          progress("Waiting for recipient…", false);
+        }
+      },
+    });
+
+    if (result.integrity !== "verified") {
+      throw new Error("recipient reported integrity verification failure");
+    }
+    const output = { mode: "p2p", ...result, ...(handoffCode ? { handoffCode } : {}) };
+    if (json) console.log(JSON.stringify(output));
+    else console.log(`P2P transfer complete (${formatSize(result.sizeBytes)}, integrity verified)`);
+    return;
+  }
+
   const expiry = (stringOption(args.options, "expires") ?? "open-once") as SendExpiryPreset;
   if (!(SEND_EXPIRY_PRESETS as readonly string[]).includes(expiry)) throw new UsageError(`invalid expiry: ${expiry}`);
   const padding = stringOption(args.options, "padding") ?? "standard";
@@ -65,21 +128,25 @@ export async function sendCommand(filePath: string, args: ParsedArgs): Promise<v
   if (!info.isFile() || info.size <= 0) throw new Error("input must be a non-empty regular file");
   if (info.size > MAX_FILE_SIZE_BYTES) throw new Error("file exceeds the 200 GiB limit");
   const server = stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"] ?? "https://sealdrop.io";
-  const api = new ApiClient(server);
+  const plusToken = await loadPlusToken();
+  const api = new ApiClient(server, plusToken);
   const cliConfig = await api.config();
   if (typeof cliConfig.max_file_size_bytes === "number" && cliConfig.max_file_size_bytes > 0 && info.size > cliConfig.max_file_size_bytes) {
     const fileLabel = formatSize(info.size);
     const limitLabel = formatSize(cliConfig.max_file_size_bytes);
-    const message = api.origin === "https://sealdrop.io"
-      ? `file (${fileLabel}) exceeds this server's ${limitLabel} free upload limit. Need up to 25 GB? See https://sealdrop.io/apps or use --server with a self-hosted instance.`
-      : `file (${fileLabel}) exceeds this server's ${limitLabel} upload limit.`;
-    throw new ApiError(413, message, { serverError: "file_too_large_free_tier" });
+    const message = cliConfig.plus_active
+      ? `file (${fileLabel}) exceeds this server's ${limitLabel} Plus upload limit.`
+      : api.origin === "https://sealdrop.io"
+        ? `file (${fileLabel}) exceeds this server's ${limitLabel} free upload limit. Need up to 25 GB? See https://sealdrop.io/apps or use --server with a self-hosted instance.`
+        : `file (${fileLabel}) exceeds this server's ${limitLabel} upload limit.`;
+    throw new ApiError(413, message, { serverError: cliConfig.plus_active ? "file_too_large_plus_tier" : "file_too_large_free_tier" });
   }
   const grant = await getUploadGrant(api, info.size, expiry, {
     json,
     noBrowser: args.options["no-browser"] === true,
     authTimeoutSeconds,
     ...(authUrlFile ? { authUrlFile } : {}),
+    ...(plusToken ? { plusToken } : {}),
   }, cliConfig);
   const key = await generateFileKey();
   const fileIv = generateIV();
