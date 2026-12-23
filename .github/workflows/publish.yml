@@ -110,8 +110,10 @@ jobs:
   release-assets:
     needs: build-binaries
     if: >-
-      needs.build-binaries.result == 'success' ||
-      (github.event_name == 'workflow_dispatch' && inputs.sign_only && needs.build-binaries.result == 'skipped')
+      always() && !cancelled() && (
+        needs.build-binaries.result == 'success' ||
+        (github.event_name == 'workflow_dispatch' && inputs.sign_only && needs.build-binaries.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write
