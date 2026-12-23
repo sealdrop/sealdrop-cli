@@ -2,12 +2,13 @@ import { open, rename, rm, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import {
   CHUNK_SIZE_BYTES, createChainedHasher, decryptStream, decryptMetadata, fragmentToKey,
-  fromBase64Url, parseAccessCodeFragment, parsePassphraseFragment, parseSendFragment,
+  fromBase64Url, parseAccessCodeFragment, parseHandoffCode, parsePassphraseFragment, parseSendFragment,
   paddedLength, toBase64Url, unwrapKeyWithAccessCode, unwrapKeyWithPassphrase,
 } from "@sealdrop/crypto";
 import { ApiClient } from "./api.js";
 import { IntegrityError, UsageError } from "./errors.js";
 import { ProgressBar, progress, readSecret } from "./io.js";
+import { resolveHandoffCode } from "./other-commands.js";
 import { stringOption, type ParsedArgs } from "./args.js";
 
 export function parseShareUrl(value: string): { url: URL; fileId: string } {
@@ -20,7 +21,8 @@ export function parseShareUrl(value: string): { url: URL; fileId: string } {
 
 export async function downloadCommand(value: string, args: ParsedArgs): Promise<void> {
   const json = args.options["json"] === true;
-  const { url, fileId } = parseShareUrl(value);
+  const targetValue = parseHandoffCode(value) ? await resolveHandoffCode(value, args) : value;
+  const { url, fileId } = parseShareUrl(targetValue);
   const server = stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"] ?? url.origin;
   const api = new ApiClient(server);
   const serverMeta = await api.metadata(fileId);
@@ -88,7 +90,11 @@ export async function downloadCommand(value: string, args: ParsedArgs): Promise<
     await rm(temp, { force: true });
     throw error;
   }
-  const result = { path: target, filename: metadata.filename, sizeBytes: metadata.sizeBytes, integrity };
+  const note = metadata.note?.trim() || undefined;
+  const result = { path: target, filename: metadata.filename, sizeBytes: metadata.sizeBytes, integrity, ...(note ? { note } : {}) };
   if (json) console.log(JSON.stringify(result));
-  else console.log(`Saved ${target} (${integrity === "verified" ? "integrity verified" : "no integrity digest"})`);
+  else {
+    console.log(`Saved ${target} (${integrity === "verified" ? "integrity verified" : "no integrity digest"})`);
+    if (note) console.log(`Note: ${note}`);
+  }
 }

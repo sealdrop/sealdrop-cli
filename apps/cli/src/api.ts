@@ -1,10 +1,63 @@
-import type { CliConfigResponse, CliUploadGrantResponse, SendMetadataResponse, UploadStatusResponse } from "@sealdrop/shared";
+import {
+  MAX_FILE_SIZE_BYTES,
+  type CliConfigResponse,
+  type CliUploadGrantResponse,
+  type PublicLimitsResponse,
+  type SendMetadataResponse,
+  type UploadStatusResponse,
+} from "@sealdrop/shared";
 import { CliError, EXIT_CODES } from "./errors.js";
 
 export class ApiError extends CliError {
-  constructor(public readonly status: number, message: string) {
+  public readonly serverError?: string;
+  public readonly retryAfterSeconds?: number;
+  constructor(
+    public readonly status: number,
+    message: string,
+    options?: { serverError?: string; retryAfterSeconds?: number },
+  ) {
     super("api_error", message, EXIT_CODES.NETWORK);
+    if (options?.serverError !== undefined) this.serverError = options.serverError;
+    if (options?.retryAfterSeconds !== undefined) this.retryAfterSeconds = options.retryAfterSeconds;
   }
+}
+
+export function formatRetryWait(seconds: number): string {
+  const safe = Math.max(1, Math.ceil(seconds));
+  if (safe < 60) return `${safe}s`;
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.ceil((safe % 3600) / 60);
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  return `${Math.ceil(safe / 60)}m`;
+}
+
+function parseRetryAfterSeconds(response: Response): number | undefined {
+  const raw = response.headers.get("retry-after")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return undefined;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export async function buildApiError(response: Response, fallbackMessage: string): Promise<ApiError> {
+  const payload = await response.json().catch(() => null) as { error?: unknown } | null;
+  const serverError = typeof payload?.error === "string" ? payload.error : undefined;
+  const retryAfterSeconds = parseRetryAfterSeconds(response);
+  let message = fallbackMessage;
+  if (response.status === 413 && serverError === "file_too_large_free_tier") {
+    message = "file exceeds this server's 2 GB free upload limit (10 GB/day). Need up to 25 GB? See https://sealdrop.io/apps or use --server with a self-hosted instance.";
+  } else if (response.status === 413) {
+    message = "file exceeds this server's maximum upload size limit";
+  } else if (response.status === 429 && serverError === "rate_limit_exceeded") {
+    message = retryAfterSeconds !== undefined
+      ? `upload rate limit reached; try again in ${formatRetryWait(retryAfterSeconds)}`
+      : "upload rate limit reached; please try again later";
+  } else if (response.status === 503 && serverError === "storage_capacity_reached") {
+    message = "server temporary storage capacity reached; please try again shortly";
+  }
+  return new ApiError(response.status, message, {
+    ...(serverError !== undefined ? { serverError } : {}),
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  });
 }
 
 export class ApiClient {
@@ -22,7 +75,7 @@ export class ApiClient {
 
   private async json<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await this.request(path, init);
-    if (!response.ok) throw new ApiError(response.status, `SealDrop API returned ${response.status}`);
+    if (!response.ok) throw await buildApiError(response, `SealDrop API returned ${response.status}`);
     return response.json() as Promise<T>;
   }
 
@@ -30,6 +83,25 @@ export class ApiClient {
     try { return await this.json("/api/cli/config"); }
     catch (error) {
       if (error instanceof ApiError && error.status === 404) return { upload_authorization_required: false, verification_url: "" };
+      throw error;
+    }
+  }
+
+  async limits(): Promise<PublicLimitsResponse> {
+    try { return await this.json("/api/limits"); }
+    catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        return {
+          free_max_file_size_bytes: MAX_FILE_SIZE_BYTES,
+          free_daily_upload_bytes: null,
+          free_hourly_upload_count: null,
+          plus_max_file_size_bytes: null,
+          plus_daily_upload_bytes: null,
+          plus_hourly_upload_count: null,
+          max_active_storage_bytes: null,
+          hard_max_file_size_bytes: MAX_FILE_SIZE_BYTES,
+        };
+      }
       throw error;
     }
   }
@@ -56,12 +128,12 @@ export class ApiClient {
     const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/part/${part}`, {
       method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: new Blob([body]),
     });
-    if (!response.ok) throw new ApiError(response.status, `part ${part} upload failed (${response.status})`);
+    if (!response.ok) throw await buildApiError(response, `part ${part} upload failed (${response.status})`);
   }
 
   async complete(fileId: string): Promise<void> {
     const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/complete`, { method: "PUT" });
-    if (!response.ok) throw new ApiError(response.status, `upload completion failed (${response.status})`);
+    if (!response.ok) throw await buildApiError(response, `upload completion failed (${response.status})`);
   }
 
   uploadStatus(fileId: string): Promise<UploadStatusResponse> { return this.json(`/api/send/${encodeURIComponent(fileId)}/upload-status`); }
@@ -69,7 +141,7 @@ export class ApiClient {
 
   async blob(fileId: string): Promise<ReadableStream<Uint8Array>> {
     const response = await this.request(`/api/send/${encodeURIComponent(fileId)}/blob`);
-    if (!response.ok || !response.body) throw new ApiError(response.status, `download failed (${response.status})`);
+    if (!response.ok || !response.body) throw await buildApiError(response, `download failed (${response.status})`);
     return response.body;
   }
 
@@ -77,13 +149,30 @@ export class ApiClient {
     const response = await this.request(`/api/send/${encodeURIComponent(fileId)}`, {
       method: "DELETE", headers: { "X-Delete-Token": token },
     });
-    if (!response.ok) throw new ApiError(response.status, `delete failed (${response.status})`);
+    if (!response.ok) throw await buildApiError(response, `delete failed (${response.status})`);
   }
 
   createOpenLink(body: unknown): Promise<{ handoff_id: string; expires_at: string }> {
     return this.json("/api/open-links", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
+  }
+
+  getOpenLink(id: string): Promise<{
+    encrypted_payload: string;
+    payload_iv: string;
+    kdf_salt: string;
+    kdf_iterations: number;
+    expires_at: string;
+  }> {
+    return this.json(`/api/open-links/${encodeURIComponent(id)}`);
+  }
+
+  async consumeOpenLink(id: string): Promise<void> {
+    const response = await this.request(`/api/open-links/${encodeURIComponent(id)}/consume`, {
+      method: "POST",
+    });
+    if (!response.ok) throw await buildApiError(response, `handoff consume failed (${response.status})`);
   }
 }
 
@@ -93,7 +182,14 @@ export async function retry<T>(operation: () => Promise<T>, attempts = 3): Promi
     try { return await operation(); }
     catch (error) {
       last = error;
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) throw error;
+      if (error instanceof ApiError) {
+        if (error.status === 429 && (error.serverError === "rate_limit_exceeded" || (error.retryAfterSeconds ?? 0) > 10)) {
+          throw error;
+        }
+        if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+          throw error;
+        }
+      }
       if (i + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 1000 * (i + 1)));
     }
   }

@@ -7,7 +7,7 @@ import {
   wrapKeyWithAccessCode, wrapKeyWithPassphrase,
 } from "@sealdrop/crypto";
 import { MAX_FILE_SIZE_BYTES, SEND_EXPIRY_PRESETS, TRANSPORT_CHUNKS_PER_PART, type SendExpiryPreset } from "@sealdrop/shared";
-import { ApiClient, retry } from "./api.js";
+import { ApiClient, ApiError, retry } from "./api.js";
 import { DEFAULT_AUTH_TIMEOUT_SECONDS, getUploadGrant } from "./auth.js";
 import { UsageError } from "./errors.js";
 import { ProgressBar, progress, readSecret } from "./io.js";
@@ -27,6 +27,16 @@ async function readRange(handle: Awaited<ReturnType<typeof open>>, start: number
     offset += bytesRead;
   }
   return offset === length ? out : (out.slice(0, offset) as Uint8Array<ArrayBuffer>);
+}
+
+function formatSize(bytes: number): string {
+  const gib = bytes / (1024 * 1024 * 1024);
+  if (gib >= 1) return Number.isInteger(gib) ? `${gib} GiB` : `${gib.toFixed(2)} GiB`;
+  const mib = bytes / (1024 * 1024);
+  if (mib >= 1) return `${mib.toFixed(1)} MiB`;
+  const kib = bytes / 1024;
+  if (kib >= 1) return `${kib.toFixed(1)} KiB`;
+  return `${bytes} B`;
 }
 
 export function parseAuthTimeout(value: string | undefined): number {
@@ -56,12 +66,21 @@ export async function sendCommand(filePath: string, args: ParsedArgs): Promise<v
   if (info.size > MAX_FILE_SIZE_BYTES) throw new Error("file exceeds the 200 GiB limit");
   const server = stringOption(args.options, "server") ?? process.env["SEALDROP_SERVER"] ?? "https://sealdrop.io";
   const api = new ApiClient(server);
+  const cliConfig = await api.config();
+  if (typeof cliConfig.max_file_size_bytes === "number" && cliConfig.max_file_size_bytes > 0 && info.size > cliConfig.max_file_size_bytes) {
+    const fileLabel = formatSize(info.size);
+    const limitLabel = formatSize(cliConfig.max_file_size_bytes);
+    const message = api.origin === "https://sealdrop.io"
+      ? `file (${fileLabel}) exceeds this server's ${limitLabel} free upload limit. Need up to 25 GB? See https://sealdrop.io/apps or use --server with a self-hosted instance.`
+      : `file (${fileLabel}) exceeds this server's ${limitLabel} upload limit.`;
+    throw new ApiError(413, message, { serverError: "file_too_large_free_tier" });
+  }
   const grant = await getUploadGrant(api, info.size, expiry, {
     json,
     noBrowser: args.options["no-browser"] === true,
     authTimeoutSeconds,
     ...(authUrlFile ? { authUrlFile } : {}),
-  });
+  }, cliConfig);
   const key = await generateFileKey();
   const fileIv = generateIV();
   const metadataIv = generateIV();
@@ -75,6 +94,7 @@ export async function sendCommand(filePath: string, args: ParsedArgs): Promise<v
   let fileId: string | undefined;
   let deleteToken: string | undefined;
   let expiresAt: string | undefined;
+  let completionAttempted = false;
   try {
     const hashBar = new ProgressBar();
     if (!json) hashBar.start(info.size, "Hashing");
@@ -153,9 +173,21 @@ export async function sendCommand(filePath: string, args: ParsedArgs): Promise<v
       if (!json) uploadBar.update(uploadedBytes);
     }
     if (!json) uploadBar.stop();
+    completionAttempted = true;
     await retry(() => api.complete(fileId!));
   } catch (error) {
-    if (fileId && deleteToken) await api.delete(fileId, deleteToken).catch(() => {});
+    // A network/5xx failure after a completion attempt is ambiguous: the
+    // server may have completed (or even already returned 200) before the
+    // response was lost. Never auto-delete a possibly-completed upload.
+    const ambiguousCompletion = completionAttempted
+      && !(error instanceof ApiError
+        && error.status >= 400
+        && error.status < 500
+        && error.status !== 408
+        && error.status !== 429);
+    if (fileId && deleteToken && !ambiguousCompletion) {
+      await api.delete(fileId, deleteToken).catch(() => {});
+    }
     throw error;
   } finally { await handle.close(); }
 

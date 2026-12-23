@@ -4,7 +4,7 @@ export interface ParsedArgs { positionals: string[]; options: Record<string, str
 
 const BOOLEAN_OPTIONS = new Set([
   "json", "qr", "access-code", "handoff", "force", "no-delete-token", "help", "version", "passphrase",
-  "no-browser", "check",
+  "no-browser", "check", "url-only",
 ]);
 
 export function parseArgs(args: string[]): ParsedArgs {

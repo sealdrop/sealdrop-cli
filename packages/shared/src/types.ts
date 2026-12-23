@@ -16,7 +16,8 @@ export interface SendFile {
   remaining_downloads: number;
   upload_complete: boolean;
   deleted_at: string | null;
-  uploaded_parts: string; // JSON: number[]
+  storage_cleaned_at?: string | null; // ISO when durable storage cleanup completed
+  uploaded_parts: string; // legacy JSON: number[]
 }
 
 export interface ReceiveSession {
@@ -47,7 +48,8 @@ export interface ReceivedFile {
   created_at: string;
   upload_complete: boolean;
   deleted_at: string | null;
-  uploaded_parts: string; // JSON: number[]
+  storage_cleaned_at?: string | null; // ISO when durable storage cleanup completed
+  uploaded_parts: string; // legacy JSON: number[]
 }
 
 // API response types
@@ -117,9 +119,21 @@ export interface UploadStatusResponse {
   uploaded_parts: number[];
 }
 
+export interface PublicLimitsResponse {
+  free_max_file_size_bytes: number;
+  free_daily_upload_bytes: number | null;
+  free_hourly_upload_count: number | null;
+  plus_max_file_size_bytes: number | null;
+  plus_daily_upload_bytes: number | null;
+  plus_hourly_upload_count: number | null;
+  max_active_storage_bytes: number | null;
+  hard_max_file_size_bytes: number;
+}
+
 export interface CliConfigResponse {
   upload_authorization_required: boolean;
   verification_url: string;
+  max_file_size_bytes?: number;
 }
 
 export interface CliUploadGrantResponse {

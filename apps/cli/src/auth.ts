@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { stderr } from "node:process";
+import type { CliConfigResponse } from "@sealdrop/shared";
 import { ApiClient } from "./api.js";
 import { AuthorizationError } from "./errors.js";
 import { progress } from "./io.js";
@@ -48,8 +49,9 @@ export async function getUploadGrant(
   sizeBytes: number,
   expiryPreset: string,
   options: AuthOptions,
+  preFetchedConfig?: CliConfigResponse,
 ): Promise<{ id: string; secret: string } | undefined> {
-  const config = await api.config();
+  const config = preFetchedConfig ?? await api.config();
   if (!config.upload_authorization_required) return undefined;
 
   const deviceSecret = base64url(randomBytes(32));

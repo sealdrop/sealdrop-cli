@@ -38,6 +38,21 @@ describe("SendInitSchema", () => {
   it("rejects empty encrypted_metadata", () => {
     expect(SendInitSchema.safeParse({ ...validSendInit, encrypted_metadata: "" }).success).toBe(false);
   });
+
+  it("rejects an explicitly empty turnstile_token", () => {
+    expect(SendInitSchema.safeParse({ ...validSendInit, turnstile_token: "" }).success).toBe(false);
+    expect(SendInitSchema.safeParse({ ...validSendInit, turnstile_token: "token" }).success).toBe(true);
+  });
+
+  it("rejects chunk_count incompatible with declared size padding bounds", () => {
+    expect(SendInitSchema.safeParse({ ...validSendInit, chunk_count: 2 }).success).toBe(false);
+    expect(SendInitSchema.safeParse({ ...validSendInit, chunk_count: 0 }).success).toBe(false);
+    expect(SendInitSchema.safeParse({
+      ...validSendInit,
+      size_bytes: 10 * 1024 * 1024 + 1,
+      chunk_count: 2,
+    }).success).toBe(true);
+  });
 });
 
 const validReceiveInit = { public_key: "pubkey123", expiry_preset: "one-file" };
@@ -53,6 +68,10 @@ describe("ReceiveInitSchema", () => {
 
   it("rejects empty public_key", () => {
     expect(ReceiveInitSchema.safeParse({ ...validReceiveInit, public_key: "" }).success).toBe(false);
+  });
+
+  it("rejects an explicitly empty turnstile_token", () => {
+    expect(ReceiveInitSchema.safeParse({ ...validReceiveInit, turnstile_token: "" }).success).toBe(false);
   });
 });
 
@@ -80,6 +99,10 @@ describe("ReceiveFileInitSchema", () => {
   it("rejects file size > MAX_FILE_SIZE_BYTES", () => {
     expect(ReceiveFileInitSchema.safeParse({ ...validReceiveFileInit, size_bytes: MAX_FILE_SIZE_BYTES + 1 }).success).toBe(false);
   });
+
+  it("rejects chunk_count incompatible with declared size", () => {
+    expect(ReceiveFileInitSchema.safeParse({ ...validReceiveFileInit, chunk_count: 2 }).success).toBe(false);
+  });
 });
 
 describe("ProWaitlistSchema", () => {
@@ -105,6 +128,10 @@ describe("ProWaitlistSchema", () => {
   it("rejects invalid email and campaign values", () => {
     expect(ProWaitlistSchema.safeParse({ ...valid, email: "not-email" }).success).toBe(false);
     expect(ProWaitlistSchema.safeParse({ ...valid, source: "personal-tracker" }).success).toBe(false);
+  });
+
+  it("rejects an explicitly empty turnstile_token", () => {
+    expect(ProWaitlistSchema.safeParse({ ...valid, turnstile_token: "" }).success).toBe(false);
   });
 });
 

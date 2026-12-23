@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { safeErrorForLog } from "./logging.js";
+
+describe("safeErrorForLog", () => {
+  it("redacts credentials from error names and messages", () => {
+    const error = new Error(
+      "failed Authorization: Bearer super-secret bearer two-secret " +
+      "sdt_v1_abcdefghijklmnopqrstuvwxyz " +
+      "X-CLI-Device-Secret: device-secret " +
+      "X-CLI-Upload-Grant: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa " +
+      "X-Delete-Token: delete-secret " +
+      "turnstile_token: turnstile-secret",
+    );
+    error.name = "Bearer name-secret";
+
+    const safe = safeErrorForLog(error);
+    const serialized = JSON.stringify(safe);
+    for (const secret of [
+      "super-secret",
+      "two-secret",
+      "abcdefghijklmnopqrstuvwxyz",
+      "device-secret",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "delete-secret",
+      "turnstile-secret",
+      "name-secret",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(safe.message).toContain("[redacted]");
+    expect(safe.name).toContain("[redacted]");
+  });
+
+  it("does not serialize arbitrary error properties, causes, or stacks", () => {
+    const cause = new Error("cause-secret");
+    const error = Object.assign(new Error("short message"), {
+      cause,
+      headers: { authorization: "Bearer header-secret", "x-cli-device-secret": "header-device-secret" },
+      request: { body: "body-secret" },
+    });
+
+    const serialized = JSON.stringify(safeErrorForLog(error));
+    for (const secret of ["header-secret", "header-device-secret", "body-secret", "cause-secret"]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(serialized).not.toContain("stack");
+  });
+
+  it("returns a fixed summary for non-Error values", () => {
+    expect(safeErrorForLog({ authorization: "Bearer secret" })).toEqual({
+      name: "UnknownError",
+      message: "non-error value",
+    });
+    expect(safeErrorForLog("raw string secret")).toEqual({
+      name: "UnknownError",
+      message: "non-error value",
+    });
+  });
+
+  it("bounds field lengths", () => {
+    const error = new Error("x".repeat(800));
+    error.name = "n".repeat(200);
+    const safe = safeErrorForLog(error);
+    expect(safe.name.length).toBeLessThanOrEqual(100);
+    expect(safe.message.length).toBeLessThanOrEqual(500);
+  });
+});

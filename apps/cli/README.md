@@ -67,25 +67,28 @@ printf '%s' "$SEALDROP_PASSPHRASE" |
 
 When sealdrop.io has bot protection enabled, the CLI opens a browser for a one-time Turnstile authorization. No persistent API credential is stored. For headless/SSH use, pass `--no-browser` to skip the browser launch, optionally write the URL with `--auth-url-file path`, and make sure a human opens that URL on another device within 5 minutes. `--auth-timeout seconds` changes the wait timeout.
 
-## Download
+## Download and open
 
 Always quote links so the shell preserves the `#key=` fragment:
 
 ```bash
 sealdrop download 'https://sealdrop.io/s/...#key=...'
 sealdrop download 'https://sealdrop.io/s/...#key=...' --output ./received.pdf
+sealdrop download 'A7KP2M 482 913 774' --output ./received.pdf
+sealdrop open A7KP2M 482 913 774
+sealdrop open A7KP2M 482 913 774 --url-only
 ```
 
-Downloads are streamed to a temporary file, decrypted locally, and renamed only after the encrypted metadata and integrity digest verify successfully.
+Downloads are streamed to a temporary file, decrypted locally, and renamed only after the encrypted metadata and integrity digest verify successfully. If the sender included an encrypted note, it is printed after download (and included as `note` in `--json` output). `sealdrop open` resolves a 10-minute one-time handoff code and downloads send links automatically, or prints drop/owner/delete links (pass `--url-only` to print a send link without downloading).
 
 ## Handoff and deletion
 
 ```bash
-sealdrop handoff 'SHARE_URL' --qr
+sealdrop handoff 'SEALDROP_URL' --qr
 sealdrop delete 'DELETE_URL'
 ```
 
-Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
+`sealdrop handoff` accepts send (`/s/<id>`), delete (`/s/<id>/delete`), drop (`/r/<dropId>`), and owner (`/r/<dropId>/owner`) URLs. Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
 
 ## Upgrade
 
@@ -98,6 +101,19 @@ sealdrop upgrade --force
 ```
 
 Standalone binaries download the matching release asset after verifying the hybrid ECDSA + ML-DSA-65 manifest signature and SHA-256 checksum, then atomically replace themselves. Global npm installs run `npm install --global @sealdrop/cli@<latest>`. `npx` invocations and source checkouts are not self-upgraded; they print the appropriate command instead. `--check` only compares the current version with the latest GitHub release, and `--force` reinstalls even when already current.
+
+## Limits
+
+Inspect active server limits anytime with:
+
+```bash
+sealdrop limits
+sealdrop limits --server https://drop.example.com --json
+```
+
+- On **sealdrop.io** (free tier, no account required): **2 GiB per file**, **10 GiB per day**, and **25 uploads per hour**. Oversized files fail fast before opening the browser or hashing.
+- Need larger transfers on **sealdrop.io**? **SealDrop Plus** on iPhone, iPad, and Mac supports up to **25 GiB per file** and **100 GiB per day** ([sealdrop.io/apps](https://sealdrop.io/apps)).
+- **Self-hosted** deployments support up to the **200 GiB** protocol maximum via `--server` or `SEALDROP_SERVER`.
 
 ## Custom servers and automation
 

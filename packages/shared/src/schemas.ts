@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_FILE_SIZE_BYTES, CHUNK_SIZE_BYTES } from "./limits.js";
 import { SEND_EXPIRY_PRESETS, RECEIVE_EXPIRY_PRESETS } from "./expiry.js";
+import { isValidUploadChunkCount } from "./upload-limits.js";
 
 const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/, "must be base64url");
 
@@ -29,23 +30,33 @@ const XWING_CIPHERTEXT_BYTES = 1120;
 const WRAPPED_KEY_BYTES = 48;
 const WRAP_IV_BYTES = 12;
 
-export const SendInitSchema = z.object({
-  size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
-  expiry_preset: z.enum(SEND_EXPIRY_PRESETS),
-  encrypted_metadata: z.string().min(1),
-  metadata_iv: z.string().min(1),
-  file_iv: z.string().min(1),
-  chunk_count: z.number().int().positive(),
-  want_delete_link: z.boolean().optional().default(false),
-  turnstile_token: z.string().optional(),
-});
+export const SendInitSchema = z
+  .object({
+    size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
+    expiry_preset: z.enum(SEND_EXPIRY_PRESETS),
+    encrypted_metadata: z.string().min(1),
+    metadata_iv: z.string().min(1),
+    file_iv: z.string().min(1),
+    chunk_count: z.number().int().positive(),
+    want_delete_link: z.boolean().optional().default(false),
+    turnstile_token: z.string().min(1).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (!isValidUploadChunkCount(value.size_bytes, value.chunk_count)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chunk_count"],
+        message: "chunk_count is incompatible with size_bytes",
+      });
+    }
+  });
 
 export const ReceiveInitSchema = z
   .object({
     public_key: z.string().min(1).max(4096),
     key_exchange: z.enum(KEY_EXCHANGE_TYPES).optional(),
     expiry_preset: z.enum(RECEIVE_EXPIRY_PRESETS),
-    turnstile_token: z.string().optional(),
+    turnstile_token: z.string().min(1).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.key_exchange === KEY_EXCHANGE_XWING_V1) {
@@ -75,6 +86,13 @@ export const ReceiveFileInitSchema = z
     wrapped_key_iv: z.string().min(1),
   })
   .superRefine((value, ctx) => {
+    if (!isValidUploadChunkCount(value.size_bytes, value.chunk_count)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chunk_count"],
+        message: "chunk_count is incompatible with size_bytes",
+      });
+    }
     if (value.key_exchange === KEY_EXCHANGE_XWING_V1) {
       if (!isCanonicalBase64UrlForBytes(value.wrapped_file_key, WRAPPED_KEY_BYTES)) {
         ctx.addIssue({ code: "custom", path: ["wrapped_file_key"], message: "must be a canonical 48-byte base64url value" });
@@ -114,7 +132,7 @@ export const CliUploadAuthorizationSchema = z.object({
   secret_proof: base64url.length(43, "must be a SHA-256 digest"),
   size_bytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
   expiry_preset: z.enum(SEND_EXPIRY_PRESETS),
-  turnstile_token: z.string().optional(),
+  turnstile_token: z.string().min(1).optional(),
 });
 
 export const PRO_WAITLIST_ROLES = ["accountant", "tax-advisor", "bookkeeper", "other"] as const;
@@ -127,8 +145,40 @@ export const ProWaitlistSchema = z.object({
   language: z.enum(["cs", "en", "mk"]).default("cs"),
   source: z.enum(["pro-page", "accounting-outreach"]).default("pro-page"),
   contact_consent: z.literal(true),
-  turnstile_token: z.string().optional(),
+  turnstile_token: z.string().min(1).optional(),
 });
+
+export const APP_ATTEST_CHALLENGE_PURPOSES = ["register", "assert"] as const;
+export type AppAttestChallengePurpose = (typeof APP_ATTEST_CHALLENGE_PURPOSES)[number];
+
+export const AppAttestChallengeRequestSchema = z.object({
+  purpose: z.enum(APP_ATTEST_CHALLENGE_PURPOSES).optional().default("assert"),
+});
+
+export const AppAttestRegisterSchema = z.object({
+  key_id: z.string().regex(/^[A-Za-z0-9+/]{43}=$/, "must be a 32-byte base64 key_id"),
+  challenge: base64url.length(43, "must be a 32-byte base64url challenge"),
+  attestation: z.string().min(16).max(32768).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
+});
+
+export function buildSendAppAttestClientData(params: {
+  challenge: string;
+  size_bytes: number;
+  expiry_preset: string;
+  chunk_count: number;
+  file_iv: string;
+}): string {
+  return `sealdrop-send-v1\n${params.challenge}\n${params.size_bytes}\n${params.expiry_preset}\n${params.chunk_count}\n${params.file_iv}`;
+}
+
+export function buildReceiveAppAttestClientData(params: {
+  challenge: string;
+  key_exchange: string;
+  expiry_preset: string;
+  public_key: string;
+}): string {
+  return `sealdrop-receive-v1\n${params.challenge}\n${params.key_exchange}\n${params.expiry_preset}\n${params.public_key}`;
+}
 
 export type SendInitInput = z.infer<typeof SendInitSchema>;
 export type ReceiveInitInput = z.infer<typeof ReceiveInitSchema>;
@@ -136,3 +186,5 @@ export type ReceiveFileInitInput = z.infer<typeof ReceiveFileInitSchema>;
 export type CreateOpenLinkInput = z.infer<typeof CreateOpenLinkSchema>;
 export type CliUploadAuthorizationInput = z.infer<typeof CliUploadAuthorizationSchema>;
 export type ProWaitlistInput = z.infer<typeof ProWaitlistSchema>;
+export type AppAttestChallengeRequestInput = z.infer<typeof AppAttestChallengeRequestSchema>;
+export type AppAttestRegisterInput = z.infer<typeof AppAttestRegisterSchema>;
