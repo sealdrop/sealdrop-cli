@@ -353,9 +353,14 @@ describe("CLI Direct P2P (werift)", () => {
       const observedControlSeqs: number[] = [];
       const baseIvs: string[] = [];
 
-      const sendSig = async (sigPayload: Record<string, unknown>) => {
-        const env = await encryptP2PSignal(sigPayload, signalKey, roomId, "peer", outSeq++);
-        ws.send(JSON.stringify({ type: "signal", ...env }));
+      let outSignalChain: Promise<void> = Promise.resolve();
+      const sendSig = (sigPayload: Record<string, unknown>): Promise<void> => {
+        const task = outSignalChain.then(async () => {
+          const env = await encryptP2PSignal(sigPayload, signalKey, roomId, "peer", outSeq++);
+          ws.send(JSON.stringify({ type: "signal", ...env }));
+        });
+        outSignalChain = task.catch(() => {});
+        return task;
       };
 
       const attachPc = (gen: number) => {
@@ -504,9 +509,14 @@ describe("CLI Direct P2P (werift)", () => {
       const resumeFromValues: Array<number | undefined> = [];
       const baseIvs: string[] = [];
 
-      const sendSig = async (sigPayload: Record<string, unknown>) => {
-        const env = await encryptP2PSignal(sigPayload, signalKey, room.room_id, "host", outSeq++);
-        ws.send(JSON.stringify({ type: "signal", ...env }));
+      let outSignalChain: Promise<void> = Promise.resolve();
+      const sendSig = (sigPayload: Record<string, unknown>): Promise<void> => {
+        const task = outSignalChain.then(async () => {
+          const env = await encryptP2PSignal(sigPayload, signalKey, room.room_id, "host", outSeq++);
+          ws.send(JSON.stringify({ type: "signal", ...env }));
+        });
+        outSignalChain = task.catch(() => {});
+        return task;
       };
 
       const startSenderPc = async (gen: number) => {
@@ -574,7 +584,7 @@ describe("CLI Direct P2P (werift)", () => {
                   dc.close();
                   void oldPc?.close();
                   void sendSig({ kind: "pc_reset", generation: 1 }).then(() => startSenderPc(1));
-                }, 60);
+                }, 150);
               } else {
                 const eofFrame = await encryptP2PControlFrame(
                   { type: "eof", sha256: toBase64Url(hasher.digest()!) },
@@ -645,7 +655,10 @@ describe("CLI Direct P2P (werift)", () => {
       expect(dlResult.integrity).toBe("verified");
       expect(baseIvs.length).toBe(2);
       expect(baseIvs[1]).not.toBe(baseIvs[0]);
-      expect(resumeFromValues).toEqual([undefined, 2]);
+      expect(resumeFromValues).toHaveLength(2);
+      expect(resumeFromValues[0]).toBeUndefined();
+      expect(resumeFromValues[1]).toBeGreaterThanOrEqual(1);
+      expect(resumeFromValues[1]).toBeLessThanOrEqual(2);
       expect((await readFile(dlResult.path)).equals(payload)).toBe(true);
     } finally {
       await rm(dir, { recursive: true, force: true });

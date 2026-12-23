@@ -416,6 +416,7 @@ export async function sendP2PFile(options: SendP2PFileOptions): Promise<SendP2PF
   let acceptReceivedForEpoch = false;
   let eofSentForEpoch = false;
   let outSeq = 0;
+  let outSignalChain: Promise<void> = Promise.resolve();
   let lastPeerSeq = -1;
   const pendingIce: Array<{ candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null }> = [];
   let remoteDescSet = false;
@@ -439,13 +440,17 @@ export async function sendP2PFile(options: SendP2PFileOptions): Promise<SendP2PF
     }, RECOVERY_DEADLINE_MS);
   };
 
-  const sendSignal = async (payload: SignalPayload) => {
-    if (settled || !ws || ws.readyState !== WS_OPEN) return;
-    const seq = outSeq++;
-    const envelope = await encryptP2PSignal(payload, signalKey, room.room_id, "host", seq);
-    if (!settled && ws && ws.readyState === WS_OPEN) {
-      ws.send(JSON.stringify({ type: "signal", ...envelope }));
-    }
+  const sendSignal = (payload: SignalPayload): Promise<void> => {
+    const task = outSignalChain.then(async () => {
+      if (settled || !ws || ws.readyState !== WS_OPEN) return;
+      const seq = outSeq++;
+      const envelope = await encryptP2PSignal(payload, signalKey, room.room_id, "host", seq);
+      if (!settled && ws && ws.readyState === WS_OPEN) {
+        ws.send(JSON.stringify({ type: "signal", ...envelope }));
+      }
+    });
+    outSignalChain = task.catch(() => {});
+    return task;
   };
 
   const scheduleReconnect = () => {
@@ -1089,6 +1094,7 @@ export async function downloadP2PFile(options: DownloadP2PFileOptions): Promise<
 
   let effectiveIceServers: P2PIceServer[] = options.iceServersOverride ?? DEFAULT_ICE_SERVERS;
   let outSeq = 0;
+  let outSignalChain: Promise<void> = Promise.resolve();
   let lastHostSeq = -1;
   const pendingIce: Array<{ candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null }> = [];
   let remoteDescSet = false;
@@ -1122,13 +1128,17 @@ export async function downloadP2PFile(options: DownloadP2PFileOptions): Promise<
     }, RECOVERY_DEADLINE_MS);
   };
 
-  const sendSignal = async (payload: SignalPayload) => {
-    if (settled || !ws || ws.readyState !== WS_OPEN) return;
-    const seq = outSeq++;
-    const envelope = await encryptP2PSignal(payload, signalKey, roomId, "peer", seq);
-    if (!settled && ws && ws.readyState === WS_OPEN) {
-      ws.send(JSON.stringify({ type: "signal", ...envelope }));
-    }
+  const sendSignal = (payload: SignalPayload): Promise<void> => {
+    const task = outSignalChain.then(async () => {
+      if (settled || !ws || ws.readyState !== WS_OPEN) return;
+      const seq = outSeq++;
+      const envelope = await encryptP2PSignal(payload, signalKey, roomId, "peer", seq);
+      if (!settled && ws && ws.readyState === WS_OPEN) {
+        ws.send(JSON.stringify({ type: "signal", ...envelope }));
+      }
+    });
+    outSignalChain = task.catch(() => {});
+    return task;
   };
 
   const scheduleReconnect = () => {

@@ -2,6 +2,10 @@
 
 All notable changes to the published CLI are recorded here.
 
+## 0.4.3 — 2026-12-23
+
+- Fixed a Direct P2P outbound signaling race where concurrent async ICE candidate encryptions could transmit out of sequence and trigger `replayed signaling message` errors on the peer.
+
 ## 0.4.2 — 2026-12-23
 
 - Added Direct P2P network-handoff resilience across Wi-Fi / 5G and IP changes: keeps the signaling WebSocket alive with 25s ping/pong and authenticated reconnect (`reconnect_token` / `host_token`), attempts ICE restart first, and falls back to chunk-level resume (`pc_reset` with generation guard, fresh `baseIv`, epoch control sequences, and zero double-hashing) while preserving the Windows flush-before-ack fix.
