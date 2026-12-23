@@ -6,9 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag to rebuild assets for
+        description: Existing release tag to rebuild or re-sign assets for
         required: true
         type: string
+      sign_only:
+        description: Skip building Linux/Windows binaries and only re-sign existing release assets
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -41,6 +46,7 @@ jobs:
         run: npm publish --access public
 
   build-binaries:
+    if: github.event_name == 'release' || !inputs.sign_only
     strategy:
       fail-fast: false
       matrix:
@@ -56,8 +62,11 @@ jobs:
           # macOS x64 standalone binaries are intentionally omitted: Node.js SEA
           # is unsupported on Intel macOS (nodejs/node#59553 / #62893). Intel Mac
           # users install via npm (Node.js 22+) instead.
-          - os: macos-latest
-            arch: arm64
+          # sealdrop-<ver>-macos-arm64 is built natively on our private Apple
+          # Silicon Mac GitLab runner (build-cli-macos-sea), uploaded to the
+          # release, and re-signed via workflow_dispatch (sign_only: true)
+          # because GitHub free-tier macOS arm64 runners suffer chronic queue
+          # timeouts after macos-14 retirement.
           - os: windows-latest
             arch: x64
           - os: windows-11-arm
@@ -65,6 +74,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag }}
       - uses: pnpm/action-setup@v6
         with:
           version: 11
@@ -98,11 +109,16 @@ jobs:
 
   release-assets:
     needs: build-binaries
+    if: >-
+      needs.build-binaries.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && inputs.sign_only && needs.build-binaries.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag }}
       - uses: pnpm/action-setup@v6
         with:
           version: 11
@@ -110,21 +126,50 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
+      - name: Verify target release matches package version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: node -e "const t=process.env.RELEASE_TAG,v=require('./apps/cli/package.json').version;if(t!=='v'+v)throw new Error('Release '+t+' does not match v'+v)"
       - uses: actions/download-artifact@v8
+        if: needs.build-binaries.result == 'success'
         with:
           path: artifacts
           pattern: binary-*
           merge-multiple: true
+      - name: Include existing macOS binary from release if present
+        if: needs.build-binaries.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: gh release download "$RELEASE_TAG" --pattern "sealdrop-*-macos-arm64" --dir artifacts --clobber || true
+      - name: Download existing release binaries for re-signing
+        if: needs.build-binaries.result == 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          mkdir -p artifacts
+          gh release download "$RELEASE_TAG" --pattern "sealdrop-*" --dir artifacts --clobber
+          ls -la artifacts/sealdrop-*
       - name: Build checksums + signed manifest
         env:
           SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.SEALDROP_CLI_MANIFEST_PRIVATE_KEY_PEM }}
           SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY: ${{ secrets.SEALDROP_CLI_MANIFEST_PQ_PRIVATE_KEY }}
         run: node apps/cli/scripts/build-release-manifest.mjs artifacts
       - name: Attach binaries + manifest to the release
+        if: needs.build-binaries.result == 'success'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
           files: |
             artifacts/sealdrop-*
+            artifacts/checksums.txt
+            artifacts/cli-manifest.json
+      - name: Attach re-signed manifest to the release
+        if: needs.build-binaries.result == 'skipped'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
+          files: |
             artifacts/checksums.txt
             artifacts/cli-manifest.json
