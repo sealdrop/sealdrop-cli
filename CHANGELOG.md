@@ -2,6 +2,11 @@
 
 All notable changes to the published CLI are recorded here.
 
+## 0.4.2 — 2026-12-23
+
+- Added Direct P2P network-handoff resilience across Wi-Fi / 5G and IP changes: keeps the signaling WebSocket alive with 25s ping/pong and authenticated reconnect (`reconnect_token` / `host_token`), attempts ICE restart first, and falls back to chunk-level resume (`pc_reset` with generation guard, fresh `baseIv`, epoch control sequences, and zero double-hashing) while preserving the Windows flush-before-ack fix.
+- Updated bundled `@sealdrop/shared` `zod` dependency to `^4.6.7` to address the constrained-collection memory exhaustion advisory.
+
 ## 0.4.1 — 2026-12-23
 
 - Fixed a Direct P2P shutdown race on Windows where the sender closing the DataChannel immediately upon `ack` could beat the receiver's final file flush/rename (`downloadP2PFile` now durably flushes and atomically renames before sending `ack`).

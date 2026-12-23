@@ -94,4 +94,33 @@ describe("P2P crypto", () => {
     await expect(decryptP2PChunk(chunk0, otherRoom.dataKey, baseIv, roomB, 0)).rejects.toThrow();
     await expect(decryptP2PChunk(chunk0, dataKey, baseIv, roomB, 0)).rejects.toThrow();
   });
+
+  it("supports epoch control sequences (0, 1, 4, 5, 6, 7) and fresh baseIv chunk re-encryption on resume", async () => {
+    const masterKey = generateP2PMasterKey();
+    const { dataKey } = await deriveP2PRoomKeys(masterKey, roomA);
+
+    const epoch0Manifest = await encryptP2PControlFrame({ type: "manifest", epoch: 0 }, dataKey, roomA, 0);
+    const epoch0Accept = await encryptP2PControlFrame({ type: "accept" }, dataKey, roomA, 1);
+    const epoch1Manifest = await encryptP2PControlFrame({ type: "manifest", epoch: 1 }, dataKey, roomA, 4);
+    const epoch1Accept = await encryptP2PControlFrame({ type: "accept", resumeFromChunk: 2 }, dataKey, roomA, 5);
+    const epoch1Eof = await encryptP2PControlFrame({ type: "eof", sha256: "abc" }, dataKey, roomA, 6);
+    const epoch1Ack = await encryptP2PControlFrame({ type: "ack", ok: true }, dataKey, roomA, 7);
+
+    expect((await decryptP2PControlFrame<{ type: string; epoch: number }>(epoch0Manifest, dataKey, roomA, 0)).seq).toBe(0);
+    expect((await decryptP2PControlFrame<{ type: string }>(epoch0Accept, dataKey, roomA, 1)).seq).toBe(1);
+    expect((await decryptP2PControlFrame<{ type: string; epoch: number }>(epoch1Manifest, dataKey, roomA, 4)).seq).toBe(4);
+    expect((await decryptP2PControlFrame<{ type: string; resumeFromChunk: number }>(epoch1Accept, dataKey, roomA, 5)).payload.resumeFromChunk).toBe(2);
+    expect((await decryptP2PControlFrame<{ type: string; sha256: string }>(epoch1Eof, dataKey, roomA, 6)).seq).toBe(6);
+    expect((await decryptP2PControlFrame<{ type: string; ok: boolean }>(epoch1Ack, dataKey, roomA, 7)).payload.ok).toBe(true);
+
+    // Re-encrypting the same chunk index with a fresh epoch baseIv produces distinct ciphertext that verifies cleanly
+    const baseIv0 = generateIV();
+    const baseIv1 = generateIV();
+    const payload = crypto.getRandomValues(new Uint8Array(2048));
+    const enc0 = await encryptP2PChunk(payload, dataKey, baseIv0, roomA, 2);
+    const enc1 = await encryptP2PChunk(payload, dataKey, baseIv1, roomA, 2);
+    expect(Array.from(enc0)).not.toEqual(Array.from(enc1));
+    expect(Array.from(await decryptP2PChunk(enc1, dataKey, baseIv1, roomA, 2))).toEqual(Array.from(payload));
+    await expect(decryptP2PChunk(enc1, dataKey, baseIv0, roomA, 2)).rejects.toThrow();
+  });
 });
