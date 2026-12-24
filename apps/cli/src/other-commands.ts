@@ -11,6 +11,9 @@ const SEALDROP_ROUTE_PATTERNS = [
   /^\/s\/([A-Za-z0-9]+)\/delete$/,
   /^\/r\/([A-Za-z0-9]+)$/,
   /^\/r\/([A-Za-z0-9]+)\/owner$/,
+  /^\/to\/([a-f0-9]{32})$/,
+  /^\/to\/([a-f0-9]{32})\/owner$/,
+  /^\/to\/@?[a-z0-9.-]+\.[a-z]{2,63}$/i,
 ];
 
 export function parseSealDropUrl(value: string): URL {

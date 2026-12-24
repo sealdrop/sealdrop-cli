@@ -180,3 +180,89 @@ export interface P2PRoomInitResponse {
   expires_at: string;
   ice_servers?: P2PIceServer[];
 }
+
+export type PersonalInboxTier = "free" | "plus";
+export type InboxUnavailableReason = "paused" | "inactive" | "full";
+
+export interface InboxCreateResponse {
+  inbox_id: string;
+  tier: PersonalInboxTier;
+  max_files: number;
+  max_storage_bytes: number;
+  max_file_size_bytes: number;
+  file_ttl_days: number;
+  inactivity_days: number;
+  created_at: string;
+  expires_after_inactivity_at: string;
+}
+
+export interface InboxPublicInfoResponse {
+  inbox_id: string;
+  display_name: string;
+  key_exchange: KeyExchange;
+  public_key: string;
+  is_accepting: boolean;
+  requires_pin: boolean;
+  unavailable_reason: InboxUnavailableReason | null;
+  max_file_size_bytes: number;
+}
+
+export interface InboxFileInitResponse {
+  file_id: string;
+  expires_at: string;
+}
+
+export interface InboxFileRecord {
+  file_id: string;
+  key_exchange: KeyExchange;
+  encrypted_metadata: string;
+  metadata_iv: string;
+  file_iv: string;
+  wrapped_file_key: string;
+  kem_ciphertext: string;
+  wrapped_key_iv: string;
+  size_bytes: number;
+  chunk_count: number;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface InboxOwnerStatus {
+  inbox_id: string;
+  display_name: string;
+  tier: PersonalInboxTier;
+  key_exchange: KeyExchange;
+  public_key: string;
+  is_paused: boolean;
+  auto_paused_reason: "inactive" | null;
+  requires_pin: boolean;
+  file_count: number;
+  storage_used_bytes: number;
+  max_files: number;
+  max_storage_bytes: number;
+  max_file_size_bytes: number;
+  file_ttl_days: number;
+  inactivity_days: number;
+  last_owner_seen_at: string;
+  created_at: string;
+}
+
+export interface InboxOwnerFilesResponse {
+  inbox: InboxOwnerStatus;
+  files: InboxFileRecord[];
+}
+
+export interface InboxPatchResponse {
+  inbox: InboxOwnerStatus;
+}
+
+export interface InboxDomainResolveResponse extends InboxPublicInfoResponse {
+  domain: string;
+  fingerprint: string;
+}
+
+export interface InboxOwnerSummaryResponse {
+  file_count: number;
+  is_paused: boolean;
+  auto_paused_reason: "inactive" | null;
+}

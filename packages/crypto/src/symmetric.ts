@@ -11,6 +11,8 @@ export interface FileMetadata {
   padded?: true;
   paddedSizeBytes?: number;
   note?: string;
+  /** Optional sender-provided display name inside encrypted metadata (Personal Sealed Inbox). */
+  senderName?: string;
   /** Base64url SHA-256 chained hash (see integrity.ts) of the original file bytes. */
   sha256?: string;
 }

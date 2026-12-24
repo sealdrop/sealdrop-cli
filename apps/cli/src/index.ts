@@ -2,6 +2,7 @@ import { parseHandoffCode } from "@sealdrop/crypto";
 import { parseArgs } from "./args.js";
 import { sendCommand } from "./send.js";
 import { downloadCommand } from "./download.js";
+import { inboxCommand, toCommand } from "./inbox.js";
 import { deleteCommand, handoffCommand, limitsCommand, openCommand, plusCommand, statusCommand } from "./other-commands.js";
 import { pickFile } from "./filePicker.js";
 import { upgradeCommand } from "./upgrade.js";
@@ -22,6 +23,9 @@ Usage:
   sealdrop status <delete-url>
   sealdrop delete <delete-url>
   sealdrop handoff <sealdrop-url> [--qr]
+  sealdrop to <inbox-url|@domain.com> <file> [--from name] [--note text] [--pin code] [--pin-file path|-]
+  sealdrop inbox create <display-name> [--pin code] [--qr] [--server URL]
+  sealdrop inbox <list|download|pause|resume|burn> <owner-url> [--file id] [--output dir] [--yes]
   sealdrop limits [--server URL] [--json]
   sealdrop plus <activate <token>|status|clear> [--server URL] [--json]
   sealdrop upgrade [--check] [--force]
@@ -47,6 +51,19 @@ export async function run(argv = process.argv.slice(2)): Promise<void> {
   if (command === "plus") {
     if (args.positionals.length > 2) throw new UsageError("too many positional arguments for plus");
     await plusCommand(args.positionals[0], args.positionals[1], args);
+    return;
+  }
+  if (command === "inbox") {
+    if (args.positionals.length > 2) throw new UsageError("too many positional arguments for inbox");
+    await inboxCommand(args.positionals[0], args.positionals[1], args);
+    return;
+  }
+  if (command === "to") {
+    const inboxTarget = args.positionals[0];
+    if (!inboxTarget) throw new UsageError("usage: sealdrop to <inbox-url> <file>");
+    if (args.positionals.length > 2) throw new UsageError("too many positional arguments for to");
+    const filePath = args.positionals[1] ?? await pickFile();
+    await toCommand(inboxTarget, filePath, args);
     return;
   }
   let input = args.positionals[0];

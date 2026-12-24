@@ -10,6 +10,13 @@ import {
   buildOwnerLink,
   parseSendFragment,
   parseOwnerFragment,
+  generateInboxOwnerToken,
+  hashInboxOwnerToken,
+  computePublicKeyFingerprint,
+  buildInboxLink,
+  buildInboxOwnerLink,
+  parseInboxFingerprint,
+  parseInboxOwnerFragment,
 } from "./fragments.js";
 
 describe("keyToFragment / fragmentToKey", () => {
@@ -125,5 +132,55 @@ describe("buildOwnerLink / parseOwnerFragment", () => {
   it("returns null when no privateKey fragment present", () => {
     expect(parseOwnerFragment("")).toBeNull();
     expect(parseOwnerFragment("#key=xyz")).toBeNull();
+  });
+});
+
+describe("Personal Sealed Inbox fragment helpers", () => {
+  it("generates unique 32-byte base64url owner tokens and hashes deterministically", async () => {
+    const t1 = generateInboxOwnerToken();
+    const t2 = generateInboxOwnerToken();
+    expect(t1).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(t2).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(t1).not.toBe(t2);
+
+    const h1 = await hashInboxOwnerToken(t1);
+    const h1b = await hashInboxOwnerToken(t1);
+    const h2 = await hashInboxOwnerToken(t2);
+    expect(h1).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(h1).toBe(h1b);
+    expect(h1).not.toBe(h2);
+  });
+
+  it("computes deterministic base64url SHA-256 fingerprint of raw public key bytes", async () => {
+    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const b64url = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const fp = await computePublicKeyFingerprint(b64url);
+    expect(fp).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await computePublicKeyFingerprint(b64url)).toBe(fp);
+  });
+
+  it("builds and parses public inbox link with optional fingerprint", () => {
+    const bare = buildInboxLink("deadbeef".repeat(4), undefined, "https://sealdrop.io");
+    expect(bare).toBe(`https://sealdrop.io/to/${"deadbeef".repeat(4)}`);
+    const pinned = buildInboxLink("deadbeef".repeat(4), "fp_123-abc", "https://sealdrop.io");
+    expect(pinned).toBe(`https://sealdrop.io/to/${"deadbeef".repeat(4)}#fp=fp_123-abc`);
+    expect(parseInboxFingerprint("#fp=fp_123-abc")).toBe("fp_123-abc");
+    expect(parseInboxFingerprint("#other=1&fp=xyz_9")).toBe("xyz_9");
+    expect(parseInboxFingerprint("#other=1")).toBeNull();
+  });
+
+  it("builds and parses owner inbox link with sk and ot fragments", () => {
+    const link = buildInboxOwnerLink("abcd".repeat(8), "sec_key-1", "own_tok-2", "https://sealdrop.io");
+    expect(link).toBe(`https://sealdrop.io/to/${"abcd".repeat(8)}/owner#sk=sec_key-1&ot=own_tok-2`);
+    expect(parseInboxOwnerFragment("#sk=sec_key-1&ot=own_tok-2")).toEqual({
+      secretKey: "sec_key-1",
+      ownerToken: "own_tok-2",
+    });
+    expect(parseInboxOwnerFragment("#ot=own_tok-2&sk=sec_key-1")).toEqual({
+      secretKey: "sec_key-1",
+      ownerToken: "own_tok-2",
+    });
+    expect(parseInboxOwnerFragment("#sk=only-sk")).toBeNull();
+    expect(parseInboxOwnerFragment("")).toBeNull();
   });
 });
