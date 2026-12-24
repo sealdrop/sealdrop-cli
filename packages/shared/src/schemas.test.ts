@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SendInitSchema, ReceiveInitSchema, ReceiveFileInitSchema, ProWaitlistSchema, CliUploadAuthorizationSchema, isCanonicalBase64UrlForBytes, KEY_EXCHANGE_XWING_V1, KEY_EXCHANGE_P256_V1 } from "./schemas.js";
+import { SendInitSchema, ReceiveInitSchema, ReceiveFileInitSchema, ProWaitlistSchema, CliUploadAuthorizationSchema, isCanonicalBase64UrlForBytes, normalizeInboxDomain, parseSealDropDnsTxtRecord, KEY_EXCHANGE_XWING_V1, KEY_EXCHANGE_P256_V1 } from "./schemas.js";
 import { MAX_FILE_SIZE_BYTES } from "./limits.js";
 
 const validSendInit = {
@@ -139,7 +139,7 @@ describe("ProWaitlistSchema", () => {
   });
 });
 
-describe("CliUploadAuthorizationSchema (p2p grant)", () => {
+describe("CliUploadAuthorizationSchema (p2p and receive grants)", () => {
   const base = {
     request_nonce: "A".repeat(43),
     secret_proof: "B".repeat(43),
@@ -151,6 +151,19 @@ describe("CliUploadAuthorizationSchema (p2p grant)", () => {
     expect(SendInitSchema.safeParse({
       size_bytes: 1,
       expiry_preset: "p2p",
+      encrypted_metadata: "m",
+      metadata_iv: "iv",
+      file_iv: "fiv",
+      chunk_count: 1,
+    }).success).toBe(false);
+  });
+
+  it("accepts receive grant only with size_bytes=1 and keeps SendInitSchema rejecting receive", () => {
+    expect(CliUploadAuthorizationSchema.safeParse({ ...base, expiry_preset: "receive", size_bytes: 1 }).success).toBe(true);
+    expect(CliUploadAuthorizationSchema.safeParse({ ...base, expiry_preset: "receive", size_bytes: 100 }).success).toBe(false);
+    expect(SendInitSchema.safeParse({
+      size_bytes: 1,
+      expiry_preset: "receive",
       encrypted_metadata: "m",
       metadata_iv: "iv",
       file_iv: "fiv",
@@ -227,5 +240,37 @@ describe("receive protocol v2 schemas", () => {
     expect(ReceiveFileInitSchema.safeParse(validReceiveFileInit).success).toBe(true);
     expect(ReceiveFileInitSchema.safeParse({ ...validReceiveFileInit, key_exchange: KEY_EXCHANGE_P256_V1 }).success).toBe(true);
     expect(ReceiveFileInitSchema.safeParse({ ...validReceiveFileInit, key_exchange: KEY_EXCHANGE_P256_V1, kem_ciphertext: XWING_CIPHERTEXT }).success).toBe(false);
+  });
+});
+
+describe("Personal Sealed Inbox DNS helpers", () => {
+  it("normalizes valid domains and rejects local/SSRF/IP inputs", () => {
+    expect(normalizeInboxDomain(" @Example.COM. ")).toBe("example.com");
+    expect(normalizeInboxDomain("drop.sub.example.org")).toBe("drop.sub.example.org");
+    expect(normalizeInboxDomain("localhost")).toBeNull();
+    expect(normalizeInboxDomain("box.local")).toBeNull();
+    expect(normalizeInboxDomain("api.internal")).toBeNull();
+    expect(normalizeInboxDomain("127.0.0.1")).toBeNull();
+    expect(normalizeInboxDomain("::1")).toBeNull();
+    expect(normalizeInboxDomain("not_a_domain")).toBeNull();
+    expect(normalizeInboxDomain("bad..example.com")).toBeNull();
+  });
+
+  it("parses single- and multi-chunk quoted _sealdrop TXT records", () => {
+    const id = "0123456789abcdef0123456789abcdef";
+    const fp = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    expect(parseSealDropDnsTxtRecord(`"v=sealdrop1; inbox=${id}; fp=${fp}"`)).toEqual({
+      inboxId: id,
+      fingerprint: fp,
+    });
+    expect(parseSealDropDnsTxtRecord(`"v=sealdrop1; inbox=${id};" " fp=${fp}; host=Drop.Example.COM."`)).toEqual({
+      inboxId: id,
+      fingerprint: fp,
+      host: "drop.example.com",
+    });
+    expect(parseSealDropDnsTxtRecord(`"v=sealdrop2; inbox=${id}; fp=${fp}"`)).toBeNull();
+    expect(parseSealDropDnsTxtRecord(`"v=sealdrop1; inbox=bad; fp=${fp}"`)).toBeNull();
+    expect(parseSealDropDnsTxtRecord(`"v=sealdrop1; inbox=${id}; fp=short"`)).toBeNull();
+    expect(parseSealDropDnsTxtRecord(`"v=sealdrop1; inbox=${id}; fp=${fp}; host=localhost"`)).toBeNull();
   });
 });

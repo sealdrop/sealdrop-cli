@@ -2,7 +2,8 @@
 
 The open-source command-line client for [SealDrop](https://sealdrop.io). It
 encrypts and decrypts files locally and is compatible with the SealDrop web
-application.
+application, including Send/Download, Direct P2P (`--p2p`), temporary receive
+drops, and reusable Personal Sealed Inboxes (`sealdrop to` and `sealdrop inbox`).
 
 ## Install
 

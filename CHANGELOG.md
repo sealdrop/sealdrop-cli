@@ -2,6 +2,11 @@
 
 All notable changes to the published CLI are recorded here.
 
+## 0.5.0 — 2026-12-24
+
+- Added Personal Sealed Inbox management (`sealdrop inbox create|list|download|pause|resume|burn`) with X-Wing encryption, pause/resume/burn controls, and DNS TXT `_sealdrop.<domain>` setup hints.
+- Added `sealdrop to <inbox-url|@domain>` for sending files directly into any Personal Sealed Inbox or custom-domain `@domain` address with full 32-byte SHA-256 base64url (43-char) public-key fingerprint verification.
+
 ## 0.4.3 — 2026-12-23
 
 - Fixed a Direct P2P outbound signaling race where concurrent async ICE candidate encryptions could transmit out of sequence and trigger `replayed signaling message` errors on the peer.

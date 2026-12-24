@@ -2,6 +2,12 @@ import {
   MAX_FILE_SIZE_BYTES,
   type CliConfigResponse,
   type CliUploadGrantResponse,
+  type InboxCreateResponse,
+  type InboxDomainResolveResponse,
+  type InboxFileInitResponse,
+  type InboxOwnerFilesResponse,
+  type InboxPatchResponse,
+  type InboxPublicInfoResponse,
   type P2PRoomInitResponse,
   type PlusStatusResponse,
   type PublicLimitsResponse,
@@ -56,6 +62,22 @@ export async function buildApiError(response: Response, fallbackMessage: string)
       : "upload rate limit reached; please try again later";
   } else if (response.status === 503 && serverError === "storage_capacity_reached") {
     message = "server temporary storage capacity reached; please try again shortly";
+  } else if (serverError === "pin_required") {
+    message = "this inbox requires an upload PIN (--pin or --pin-file)";
+  } else if (serverError === "invalid_pin") {
+    message = "incorrect upload PIN";
+  } else if (serverError === "too_many_pin_attempts") {
+    message = retryAfterSeconds !== undefined
+      ? `too many incorrect PIN attempts; try again in ${formatRetryWait(retryAfterSeconds)}`
+      : "too many incorrect PIN attempts; please wait 15 minutes";
+  } else if (serverError === "inbox_paused") {
+    message = "this Personal Sealed Inbox is paused by its owner";
+  } else if (serverError === "inbox_inactive") {
+    message = "this Personal Sealed Inbox was automatically paused due to inactivity";
+  } else if (serverError === "inbox_full") {
+    message = "this Personal Sealed Inbox is temporarily full";
+  } else if (response.status === 403 && serverError === "forbidden") {
+    message = "invalid owner token";
   }
   return new ApiError(response.status, message, {
     ...(serverError !== undefined ? { serverError } : {}),
@@ -210,6 +232,110 @@ export class ApiClient {
       method: "POST",
     });
     if (!response.ok) throw await buildApiError(response, `handoff consume failed (${response.status})`);
+  }
+
+  // ─── Personal Sealed Inbox ───────────────────────────────────────────────
+
+  inboxCreate(body: unknown, grant?: { id: string; secret: string }): Promise<InboxCreateResponse> {
+    return this.json("/api/inbox/create", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...this.plusHeaders(),
+        ...(grant ? { "X-CLI-Upload-Grant": grant.id, "X-CLI-Device-Secret": grant.secret } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  inboxPublicInfo(inboxId: string): Promise<InboxPublicInfoResponse> {
+    return this.json(`/api/inbox/${encodeURIComponent(inboxId)}`);
+  }
+
+  inboxResolveDomain(domain: string): Promise<InboxDomainResolveResponse> {
+    return this.json(`/api/inbox/resolve-domain?domain=${encodeURIComponent(domain)}`);
+  }
+
+  inboxFileInit(
+    inboxId: string,
+    body: unknown,
+    options?: { pin?: string; grant?: { id: string; secret: string } },
+  ): Promise<InboxFileInitResponse> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.plusHeaders(),
+      ...(options?.pin?.trim() ? { "X-Inbox-Pin": options.pin.trim() } : {}),
+      ...(options?.grant ? { "X-CLI-Upload-Grant": options.grant.id, "X-CLI-Device-Secret": options.grant.secret } : {}),
+    };
+    return this.json(`/api/inbox/${encodeURIComponent(inboxId)}/files/init`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  }
+
+  inboxUploadStatus(inboxId: string, fileId: string): Promise<UploadStatusResponse> {
+    return this.json(`/api/inbox/${encodeURIComponent(inboxId)}/files/${encodeURIComponent(fileId)}/upload-status`);
+  }
+
+  async uploadInboxPart(inboxId: string, fileId: string, part: number, data: Uint8Array): Promise<void> {
+    const body = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+    const response = await this.request(
+      `/api/inbox/${encodeURIComponent(inboxId)}/files/${encodeURIComponent(fileId)}/part/${part}`,
+      { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: new Blob([body]) },
+    );
+    if (!response.ok) throw await buildApiError(response, `inbox part ${part} upload failed (${response.status})`);
+  }
+
+  async inboxComplete(inboxId: string, fileId: string): Promise<void> {
+    const response = await this.request(
+      `/api/inbox/${encodeURIComponent(inboxId)}/files/${encodeURIComponent(fileId)}/complete`,
+      { method: "PUT" },
+    );
+    if (!response.ok) throw await buildApiError(response, `inbox upload completion failed (${response.status})`);
+  }
+
+  inboxOwnerFiles(inboxId: string, ownerToken: string): Promise<InboxOwnerFilesResponse> {
+    return this.json(`/api/inbox/${encodeURIComponent(inboxId)}/owner/files`, {
+      headers: { "X-Inbox-Owner-Token": ownerToken },
+    });
+  }
+
+  async inboxOwnerBlob(inboxId: string, fileId: string, ownerToken: string): Promise<ReadableStream<Uint8Array>> {
+    const response = await this.request(
+      `/api/inbox/${encodeURIComponent(inboxId)}/owner/files/${encodeURIComponent(fileId)}/blob`,
+      { headers: { "X-Inbox-Owner-Token": ownerToken } },
+    );
+    if (!response.ok || !response.body) throw await buildApiError(response, `inbox download failed (${response.status})`);
+    return response.body;
+  }
+
+  async inboxOwnerDeleteFile(inboxId: string, fileId: string, ownerToken: string): Promise<void> {
+    const response = await this.request(
+      `/api/inbox/${encodeURIComponent(inboxId)}/owner/files/${encodeURIComponent(fileId)}`,
+      { method: "DELETE", headers: { "X-Inbox-Owner-Token": ownerToken } },
+    );
+    if (!response.ok) throw await buildApiError(response, `inbox file delete failed (${response.status})`);
+  }
+
+  inboxPatch(
+    inboxId: string,
+    ownerToken: string,
+    body: { display_name?: string; is_paused?: boolean; upload_pin?: string | null },
+  ): Promise<InboxPatchResponse> {
+    return this.json(`/api/inbox/${encodeURIComponent(inboxId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-Inbox-Owner-Token": ownerToken },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async inboxBurn(inboxId: string, ownerToken: string): Promise<void> {
+    const response = await this.request(`/api/inbox/${encodeURIComponent(inboxId)}`, {
+      method: "DELETE",
+      headers: { "X-Inbox-Owner-Token": ownerToken },
+    });
+    if (!response.ok) throw await buildApiError(response, `inbox burn failed (${response.status})`);
   }
 }
 

@@ -94,6 +94,30 @@ sealdrop open A7KP2M 482 913 774 --url-only
 
 Downloads are streamed to a temporary file, decrypted locally, and renamed only after the encrypted metadata and integrity digest verify successfully. If the sender included an encrypted note, it is printed after download (and included as `note` in `--json` output). `sealdrop open` resolves a 10-minute one-time handoff code and downloads send links automatically, or prints drop/owner/delete links (pass `--url-only` to print a send link without downloading).
 
+## Personal Sealed Inbox
+
+Create a reusable zero-account inbox anyone can upload X-Wing encrypted files to, verify the sender-facing `#fp=` public-key fingerprint, and manage pending files from the terminal:
+
+```bash
+# Create an inbox (prints public /to/...#fp=... URL and private owner URL)
+sealdrop inbox create --name "Alex"
+sealdrop inbox create --name "Team" --pin-file ./pin.txt
+
+# Send a file to someone's inbox (aborts if #fp= or _sealdrop.<domain> DNS TXT mismatches)
+sealdrop to 'https://sealdrop.io/to/<id>#fp=...' ./report.pdf --from "Sam" --note "Q4"
+sealdrop to @example.com ./report.pdf --from "Sam"
+sealdrop to 'https://sealdrop.io/to/<id>#fp=...' ./report.pdf --pin
+
+# Manage as owner (always quote owner URLs so #sk= and #ot= stay intact)
+sealdrop inbox list 'https://sealdrop.io/to/<id>/owner#sk=...&ot=...'
+sealdrop inbox download 'https://sealdrop.io/to/<id>/owner#sk=...&ot=...' <fileId> --output ./report.pdf
+sealdrop inbox pause 'https://sealdrop.io/to/<id>/owner#sk=...&ot=...'
+sealdrop inbox resume 'https://sealdrop.io/to/<id>/owner#sk=...&ot=...'
+sealdrop inbox burn 'https://sealdrop.io/to/<id>/owner#sk=...&ot=...'
+```
+
+`sealdrop to` enforces the same upload authorization flow as `sealdrop send` on production deployments and accepts `--pin` (hidden prompt) or `--pin-file path|-` for PIN-protected inboxes.
+
 ## Handoff, status, and deletion
 
 ```bash
@@ -102,7 +126,7 @@ sealdrop status 'DELETE_URL'
 sealdrop delete 'DELETE_URL'
 ```
 
-`sealdrop status` checks whether a sent file is still active, downloaded, revoked, or expired (and whether encrypted storage has been purged), using only the delete token header. `sealdrop handoff` accepts send (`/s/<id>`), delete (`/s/<id>/delete`), drop (`/r/<dropId>`), and owner (`/r/<dropId>/owner`) URLs. Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
+`sealdrop status` checks whether a sent file is still active, downloaded, revoked, or expired (and whether encrypted storage has been purged), using only the delete token header. `sealdrop handoff` accepts send (`/s/<id>`), delete (`/s/<id>/delete`), drop (`/r/<dropId>`), owner (`/r/<dropId>/owner`), and Personal Sealed Inbox (`/to/<inboxId>` and `/to/<inboxId>/owner`) URLs. Handoff codes expire after ten minutes and can be consumed once. Delete tokens are read from the URL fragment and sent to the API only in a request header.
 
 ## Upgrade
 
@@ -125,8 +149,8 @@ sealdrop limits
 sealdrop limits --server https://drop.example.com --json
 ```
 
-- On **sealdrop.io** (free tier, no account required): **2 GiB per file**, **10 GiB per day**, and **25 uploads per hour**. Oversized files fail fast before opening the browser or hashing.
-- Need larger transfers on **sealdrop.io**? **SealDrop Plus** on iPhone, iPad, and Mac supports up to **25 GiB per file** and **100 GiB per day** ([sealdrop.io/apps](https://sealdrop.io/apps)).
+- On **sealdrop.io** (free tier, no account required): **2 GiB per file**, **10 GiB per day**, **25 uploads per hour**, and **1 Personal Sealed Inbox** (**50 pending files**, **5 GiB** pending storage, **14-day** per-file TTL, auto-pauses after **90 days** inactive). Oversized files fail fast before opening the browser or hashing.
+- Need larger transfers on **sealdrop.io**? **SealDrop Plus** on iPhone, iPad, and Mac supports up to **25 GiB per file**, **100 GiB per day**, and **5 Personal Sealed Inboxes** (**250 pending files/inbox**, **50 GiB** pending storage, **30-day** per-file TTL, **180-day** inactivity auto-pause) ([sealdrop.io/apps](https://sealdrop.io/apps)).
 - **Self-hosted** deployments support up to the **200 GiB** protocol maximum via `--server` or `SEALDROP_SERVER`.
 
 ## SealDrop Plus tokens (accountless CLI)
