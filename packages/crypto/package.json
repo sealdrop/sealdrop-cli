@@ -17,6 +17,6 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
-    "@noble/post-quantum": "0.8.0"
+    "@noble/post-quantum": "0.8.1"
   }
 }

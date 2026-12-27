@@ -37,7 +37,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@noble/post-quantum": "0.8.0",
+    "@noble/post-quantum": "0.8.1",
     "@sealdrop/crypto": "workspace:*",
     "@sealdrop/shared": "workspace:*",
     "@types/node": "^26.2.0",
